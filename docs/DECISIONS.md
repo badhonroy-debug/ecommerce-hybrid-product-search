@@ -142,6 +142,43 @@ A test keeps `.env.example` and `Settings` in sync.
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
 
+## D-024 Phase 8: FastAPI layer and /ui demo page (2026-11-20)
+- **Fusion for the API/demo: RRF** (your decision after phase 7). It is already the settings
+  default (`FUSION_METHOD=rrf`), so no configuration change was needed. BM25 stemming also stays
+  at its default (off): its dev gain (+0.0054) only just cleared the bar, and after the convex
+  reversal gains that small aren't trusted. The evaluated "final config" in docs/eval stays as
+  recorded.
+- `shopsearch/api.py` is a thin wrapper over `service.py` (layering unchanged): `create_app(settings,
+  service_factory, eval_dir)` lets tests inject an in-memory service; the module-level `app` loads
+  `.env` only when the server starts. Run: `uv run uvicorn shopsearch.api:app` → `/ui`.
+- **Lifespan:** the service, indexes and models load once at startup (`SearchService.warm_up()`
+  embeds a query and loads the local reranker), so the first request doesn't pay the ~1 s model
+  load. If loading fails (missing/stale index, bad config, Qdrant lock held by another process)
+  the app **still starts**: `/health` returns 503 with the error code and hint, and every endpoint
+  answers 503 in the error schema. The page stays reachable and can explain the problem.
+- **Error schema:** `{"error", "code", "request_id", "hint"}` for every error. `hint` (nullable)
+  extends SPEC §15's three fields, because the CLI's hints ("did you mean: Nordwave?", "run
+  `shopsearch index`") are just as useful to API clients. Status mapping: user errors 400,
+  PRODUCT_NOT_FOUND / EVAL_RESULTS_MISSING 404, index/config/Qdrant-lock problems 503, request
+  validation 422 (INVALID_REQUEST), system errors 500. Unexpected exceptions → 500 INTERNAL_ERROR
+  with a fixed message, logged server-side with the request id; no exception text or traceback
+  reaches the client (tested). `X-Request-ID` is accepted from the client or generated, and echoed.
+- **Concurrency:** searches are serialized with a lock. The LRU query cache (OrderedDict) and the
+  local Qdrant client aren't safe for concurrent use, and this is a single-user demo. A
+  production version would use server Qdrant and a thread-safe cache.
+- **Extra endpoints for the page:** `GET /compare` (all four modes, like the CLI command) and
+  `GET /evaluation` (compact view of docs/eval/test_results.json). SPEC §15 updated.
+- **Page** (`shopsearch/web/index.html`, D-020): one static file, inline CSS/JS, no external URLs
+  (works offline), light/dark via `prefers-color-scheme`. It only calls `/health`, `/stats`,
+  `/search`, `/compare`, `/evaluation`; a test checks that each of those routes exists. API text is
+  inserted as text nodes (never parsed as HTML), so product data can't inject markup. Tabs: Search
+  (all filters, explain columns, rerank badge, notices, latency chips), Compare modes (four columns
+  with provenance and ▲/▼ rank changes), Evaluation results (overall, per-type NDCG@10,
+  zero-result).
+- `stats` CLI command (SPEC §13, deferred in phase 3) now exists, sharing `SearchService.stats()`
+  with `/stats`.
+- Result JSON files are now written with LF line endings (phase 7 follow-up).
+
 ## D-023 Phase 7: evaluation design (2026-11-20)
 - **Metric definitions:** relevant = grade ≥ 1 for Hit@k, MRR@10 and Recall@50; NDCG@10 uses gains
   2^grade − 1 against the ideal ordering of all labels. Every run asks for the top 50

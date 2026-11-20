@@ -133,6 +133,64 @@ class SearchService:
     def product(self, product_id: str) -> Product | None:
         return self._by_id.get(product_id)
 
+    # -- API support: warm-up, health, stats
+    @staticmethod
+    def _loaded(component: object) -> bool:
+        inner = getattr(component, "inner", component)  # CachedEmbedder / MemoReranker wrap
+        return bool(getattr(inner, "loaded", True))
+
+    def warm_up(self) -> None:
+        """Load models now (API lifespan), so the first request doesn't pay for it."""
+        if self._embedder is not None:
+            self._embedder.embed_query("warm up")
+        for reranker in self._rerankers.values():
+            load = getattr(reranker, "load", None)
+            if callable(load):
+                load()
+
+    def health(self) -> dict[str, Any]:
+        models: dict[str, bool] = {}
+        if self._embedder is not None:
+            models["embedder"] = self._loaded(self._embedder)
+        for provider, reranker in self._rerankers.items():
+            if provider is not RerankProvider.NONE:
+                models[f"reranker_{provider.value}"] = self._loaded(reranker)
+        return {
+            "products": len(self.products),
+            "indexes_loaded": {"bm25": True, "dense": self._dense is not None},
+            "models_loaded": models,
+        }
+
+    def stats(self) -> dict[str, Any]:
+        s = self.settings
+        return {
+            "products": len(self.products),
+            "brands": self._brands,
+            "categories": self._categories,
+            "subcategories": sorted({p.subcategory for p in self.products}),
+            "in_stock": sum(1 for p in self.products if p.in_stock),
+            "price_range": [
+                min((p.price for p in self.products), default=0.0),
+                max((p.price for p in self.products), default=0.0),
+            ],
+            "models": {
+                "embedding": s.embedding_model,
+                "local_reranker": s.local_rerank_model,
+                "cohere_reranker": s.cohere_rerank_model,
+            },
+            "rerankers_available": sorted(p.value for p in self._rerankers),
+            "config": {
+                "fusion_method": s.fusion_method,
+                "rrf_k": s.rrf_k,
+                "candidates_per_retriever": s.candidates_per_retriever,
+                "rerank_provider": s.rerank_provider,
+                "rerank_candidates": s.rerank_candidates,
+                "bm25_stemming": s.bm25_stemming,
+                "top_k": s.top_k,
+                "max_top_k": s.max_top_k,
+            },
+        }
+
     # -- hits
     def _hit(
         self,
@@ -574,6 +632,30 @@ def write_eval_report(
     test = res.read_results(out_dir, res.TEST_FILE)
     rep.update_report(report, rep.render(dev, test))
     return report
+
+
+def index_manifest(settings: Settings) -> dict[str, Any] | None:
+    from shopsearch.indexing import read_manifest
+
+    return read_manifest(settings.index_dir)
+
+
+def evaluation_summary(out_dir: Path = Path("docs/eval")) -> dict[str, Any] | None:
+    """Compact view of the saved test results (for the demo page's Results tab)."""
+    from shopsearch.evaluation import results as res
+
+    test = res.read_results(out_dir, res.TEST_FILE)
+    if test is None:
+        return None
+    return {
+        "created": test["created"],
+        "final_config": test["final_config"],
+        "runs": [
+            {"name": r["name"], "overall": r["overall"], "per_type": r["per_type"],
+             "zero_result": r.get("zero_result"), "latency_ms": r["latency_ms"]}
+            for r in test["runs"]
+        ],
+    }  # fmt: skip
 
 
 def check_golden_set(settings: Settings) -> GoldenCheckReport:

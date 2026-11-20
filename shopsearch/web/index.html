@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopSearch demo</title>
+<style>
+  :root {
+    --bg: #f7f7f9; --panel: #ffffff; --text: #1d1f24; --muted: #6b7280; --border: #e3e5ea;
+    --accent: #2f6fde; --accent-soft: #e8f0fd; --good: #13834a; --bad: #c2410c; --warn-bg: #fff7e6;
+    --warn: #8a5a00; --info-bg: #eaf4ff; --err-bg: #fdecec; --err: #b42318; --chip: #eef0f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121418; --panel: #1b1e24; --text: #e7e9ee; --muted: #9aa3b2; --border: #2c313a;
+      --accent: #6ea0ff; --accent-soft: #1f2b44; --good: #4ade80; --bad: #fb923c; --warn-bg: #2d2615;
+      --warn: #f5c56b; --info-bg: #182739; --err-bg: #3a1c1c; --err: #ff8a80; --chip: #262b33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px;
+           border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; background: var(--muted); }
+  .dot.ok { background: var(--good); } .dot.bad { background: var(--err); }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button { border: 1px solid var(--border); background: transparent; color: var(--text);
+               padding: 6px 14px; border-radius: 8px; cursor: pointer; font: inherit; }
+  nav button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { padding: 20px 24px; max-width: 1400px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+  label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+                  border-radius: 8px; padding: 6px 8px; min-width: 0; }
+  input.q { width: min(520px, 90vw); font-size: 15px; }
+  input.num { width: 92px; }
+  label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 13px; }
+  button.go { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 8px 18px;
+              font: inherit; font-weight: 600; cursor: pointer; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip { background: var(--chip); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
+          font-size: 12px; cursor: pointer; color: var(--text); }
+  .msg { border-radius: 8px; padding: 8px 12px; margin: 12px 0 0; font-size: 13px; }
+  .msg.info { background: var(--info-bg); } .msg.warn { background: var(--warn-bg); color: var(--warn); }
+  .msg.err { background: var(--err-bg); color: var(--err); }
+  .msg code { font-size: 12px; }
+  .meta { color: var(--muted); font-size: 12px; margin: 12px 0 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .stage { background: var(--chip); border-radius: 6px; padding: 1px 7px; }
+  .badge { display: inline-block; border-radius: 6px; padding: 1px 7px; font-size: 11px; font-weight: 600; }
+  .badge.on { background: var(--accent-soft); color: var(--accent); }
+  .badge.off { background: var(--warn-bg); color: var(--warn); }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .sku { color: var(--muted); font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
+  .up { color: var(--good); font-weight: 600; } .down { color: var(--bad); font-weight: 600; }
+  .cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  @media (max-width: 1000px) { .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .cols { grid-template-columns: 1fr; } }
+  .col h3 { margin: 0 0 8px; font-size: 14px; display: flex; justify-content: space-between; gap: 6px; }
+  .col .lat { color: var(--muted); font-weight: 400; font-size: 12px; }
+  .card { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: var(--bg); }
+  .card .t { font-weight: 600; font-size: 13px; }
+  .card .p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .rank { display: inline-block; min-width: 20px; color: var(--muted); font-weight: 600; }
+  .muted { color: var(--muted); }
+  .best { font-weight: 700; color: var(--accent); }
+  h2 { font-size: 15px; margin: 18px 0 8px; }
+  .hidden { display: none; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ShopSearch</h1>
+  <span class="sub"><span id="health-dot" class="dot"></span> <span id="health-text">connecting…</span></span>
+  <nav>
+    <button data-tab="search" class="active">Search</button>
+    <button data-tab="compare">Compare modes</button>
+    <button data-tab="results">Evaluation results</button>
+  </nav>
+</header>
+<main>
+  <!-- ------------------------------------------------------------ search -->
+  <section id="tab-search">
+    <div class="panel">
+      <form id="search-form">
+        <label>Query <input class="q" name="q" placeholder="e.g. comfortable mouse for long work days" required></label>
+        <label>Mode
+          <select name="mode">
+            <option value="hybrid_rerank">hybrid + rerank</option>
+            <option value="hybrid">hybrid (fusion)</option>
+            <option value="dense">dense</option>
+            <option value="bm25">bm25</option>
+          </select>
+        </label>
+        <label>Reranker
+          <select name="reranker" id="reranker-select"><option value="">default</option></select>
+        </label>
+        <label>Brand <select name="brand" id="brand-select"><option value="">any</option></select></label>
+        <label>Category <select name="category" id="category-select"><option value="">any</option></select></label>
+        <label>Min price <input class="num" name="min_price" type="number" min="0" step="1"></label>
+        <label>Max price <input class="num" name="max_price" type="number" min="0" step="1"></label>
+        <label>Min rating
+          <select name="min_rating"><option value="">any</option><option>3</option><option>3.5</option>
+            <option>4</option><option>4.5</option></select>
+        </label>
+        <label>Top-k <input class="num" name="top_k" type="number" min="1" max="50" value="10"></label>
+        <label class="check"><input type="checkbox" name="in_stock"> in stock</label>
+        <label class="check"><input type="checkbox" name="explain" checked> explain</label>
+        <button class="go" type="submit">Search</button>
+      </form>
+      <div class="chips" id="search-examples"></div>
+    </div>
+    <div id="search-out"></div>
+  </section>
+
+  <!-- ------------------------------------------------------------ compare -->
+  <section id="tab-compare" class="hidden">
+    <div class="panel">
+      <form id="compare-form">
+        <label>Query <input class="q" name="q" placeholder="run the same query in every mode" required></label>
+        <label>Rows <input class="num" name="top_k" type="number" min="1" max="20" value="5"></label>
+        <button class="go" type="submit">Compare</button>
+      </form>
+      <div class="chips" id="compare-examples"></div>
+    </div>
+    <div id="compare-out"></div>
+  </section>
+
+  <!-- ------------------------------------------------------------ results -->
+  <section id="tab-results" class="hidden">
+    <div class="panel" id="results-out"><span class="muted">Loading…</span></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const EXAMPLES = [
+  "comfortable mouse for long work days", "couch", "tr675 smartwatches", "nordwav headphones",
+  "something to keep coffee hot all morning", "grey hoodie", "wireless keyboard", "lawn mower",
+];
+const MODE_LABEL = { bm25: "bm25", dense: "dense", hybrid: "hybrid (fusion)", hybrid_rerank: "hybrid + rerank" };
+const TYPE_ORDER = ["exact_sku", "partial_model", "brand_category", "semantic", "attribute",
+  "filtered", "typo", "spelling_variant", "synonym"];
+
+// ---------------------------------------------------------------- tiny DOM helpers (text nodes only)
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") node.className = v; else if (k === "title") node.title = v; else node.setAttribute(k, v);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+const fmt = (v, d = 3) => (v === null || v === undefined ? "–" : Number(v).toFixed(d));
+const rankOrDash = (r) => (r === null || r === undefined ? "–" : "#" + r);
+
+async function api(path) {
+  const response = await fetch(path, { headers: { Accept: "application/json" } });
+  const body = await response.json().catch(() => ({ error: "Unreadable response", code: "BAD_RESPONSE" }));
+  if (!response.ok) throw body;
+  return body;
+}
+function errorBox(err) {
+  return el("div", { class: "msg err" },
+    el("strong", {}, err.code || "ERROR"), " ", err.error || String(err),
+    err.hint ? el("div", {}, "Hint: ", err.hint) : null,
+    err.request_id ? el("div", {}, el("code", {}, "request_id " + err.request_id)) : null);
+}
+function latencyLine(result) {
+  const chips = Object.entries(result.stage_latency_ms).filter(([, ms]) => ms > 0)
+    .map(([stage, ms]) => el("span", { class: "stage" }, `${stage} ${ms.toFixed(1)} ms`));
+  return el("div", { class: "meta" }, `${result.hits.length} result(s) in ${result.total_ms.toFixed(1)} ms`, ...chips);
+}
+function rerankBadge(result) {
+  if (result.mode !== "hybrid_rerank") return null;
+  return result.reranked
+    ? el("span", { class: "badge on" }, "reranked by " + result.reranker)
+    : el("span", { class: "badge off", title: result.rerank_skipped_reason || "" }, "fused order (not reranked)");
+}
+function messages(result) {
+  return [
+    ...result.corrections.map((c) => el("div", { class: "msg info" }, c)),
+    ...result.notices.map((n) => el("div", { class: "msg warn" }, n)),
+  ];
+}
+
+// ---------------------------------------------------------------- tabs
+for (const button of document.querySelectorAll("nav button")) {
+  button.addEventListener("click", () => {
+    for (const b of document.querySelectorAll("nav button")) b.classList.toggle("active", b === button);
+    for (const section of document.querySelectorAll("main > section")) {
+      section.classList.toggle("hidden", section.id !== "tab-" + button.dataset.tab);
+    }
+    if (button.dataset.tab === "results") loadResults();
+  });
+}
+
+// ---------------------------------------------------------------- header + filter options
+async function loadHealthAndStats() {
+  const dot = document.getElementById("health-dot");
+  const text = document.getElementById("health-text");
+  try {
+    const health = await api("/health");
+    const stats = await api("/stats");
+    dot.className = "dot ok";
+    text.textContent = `${stats.products} products · ${stats.brands.length} brands · fusion ${stats.config.fusion_method}` +
+      ` · rerank ${stats.config.rerank_provider} (${stats.config.rerank_candidates} candidates) · v${health.version}`;
+    fillSelect("brand-select", stats.brands);
+    fillSelect("category-select", stats.categories);
+    fillSelect("reranker-select", stats.rerankers_available);
+  } catch (err) {
+    dot.className = "dot bad";
+    text.textContent = `${err.code || "UNAVAILABLE"}: ${err.error || err}` + (err.hint ? ` (${err.hint})` : "");
+  }
+}
+function fillSelect(id, values) {
+  const select = document.getElementById(id);
+  for (const value of values) select.append(el("option", { value }, value));
+}
+
+// ---------------------------------------------------------------- search
+function examples(containerId, formId) {
+  const box = document.getElementById(containerId);
+  for (const q of EXAMPLES) {
+    const chip = el("button", { class: "chip", type: "button" }, q);
+    chip.addEventListener("click", () => {
+      const form = document.getElementById(formId);
+      form.q.value = q;
+      form.requestSubmit();
+    });
+    box.append(chip);
+  }
+}
+document.getElementById("search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const params = new URLSearchParams();
+  for (const name of ["q", "mode", "reranker", "brand", "category", "min_price", "max_price", "min_rating", "top_k"]) {
+    if (form[name].value !== "") params.set(name, form[name].value);
+  }
+  if (form.in_stock.checked) params.set("in_stock", "true");
+  if (form.explain.checked) params.set("explain", "true");
+  const out = document.getElementById("search-out");
+  out.replaceChildren(el("p", { class: "muted" }, "Searching…"));
+  try {
+    out.replaceChildren(renderSearch(await api("/search?" + params)));
+  } catch (err) {
+    out.replaceChildren(errorBox(err));
+  }
+});
+function renderSearch(result) {
+  const explain = result.hits.some((h) => h.explanation);
+  const fused = result.mode === "hybrid" || result.mode === "hybrid_rerank";
+  const reranked = result.reranked;
+  const head = ["#", "product", "brand", "price", "stock", "score"];
+  if (explain) head.push("bm25", "dense");
+  if (explain && fused) head.push("bm25 share", "dense share", "fused");
+  if (explain && reranked) head.push("rerank", "Δ rank");
+  const numeric = new Set(["#", "price", "score", "bm25", "dense", "bm25 share", "dense share", "fused", "rerank", "Δ rank"]);
+  const rows = result.hits.map((hit, i) => {
+    const x = hit.explanation || {};
+    const cells = [
+      i + 1,
+      el("div", {}, el("div", {}, hit.title), el("div", { class: "sku" }, hit.sku + " · " + hit.product_id)),
+      hit.brand, hit.price.toFixed(2), hit.in_stock ? "yes" : "no", fmt(hit.final_score),
+    ];
+    if (explain) cells.push(rankOrDash(x.bm25_rank), rankOrDash(x.dense_rank));
+    if (explain && fused) cells.push(fmt(x.bm25_rrf_contribution, 4), fmt(x.dense_rrf_contribution, 4), rankOrDash(x.fused_rank));
+    if (explain && reranked) {
+      const change = x.rank_change;
+      const delta = change === null || change === undefined ? "–"
+        : el("span", { class: change > 0 ? "up" : change < 0 ? "down" : "" }, change > 0 ? `▲${change}` : change < 0 ? `▼${-change}` : "0");
+      cells.push(fmt(x.rerank_score), delta);
+    }
+    return el("tr", {}, cells.map((c, j) => el("td", numeric.has(head[j]) ? { class: "n" } : {}, c)));
+  });
+  return el("div", {},
+    ...messages(result),
+    el("div", { class: "meta" }, el("strong", {}, MODE_LABEL[result.mode] || result.mode),
+      " · ", result.match_type, rerankBadge(result)),
+    result.hits.length
+      ? el("div", { class: "panel" }, el("table", {},
+          el("thead", {}, el("tr", {}, head.map((h) => el("th", numeric.has(h) ? { class: "n" } : {}, h)))),
+          el("tbody", {}, rows)))
+      : el("div", { class: "msg warn" }, "No results."),
+    latencyLine(result));
+}
+
+// ---------------------------------------------------------------- compare
+document.getElementById("compare-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const params = new URLSearchParams({ q: form.q.value, top_k: form.top_k.value || "5" });
+  const out = document.getElementById("compare-out");
+  out.replaceChildren(el("p", { class: "muted" }, "Running every mode…"));
+  try {
+    out.replaceChildren(renderCompare(await api("/compare?" + params)));
+  } catch (err) {
+    out.replaceChildren(errorBox(err));
+  }
+});
+function provenance(mode, hit) {
+  if (mode === "hybrid") return `bm25 ${rankOrDash(hit.bm25_rank)} · dense ${rankOrDash(hit.dense_rank)}`;
+  if (mode === "hybrid_rerank" && hit.fused_rank) return `fused #${hit.fused_rank}`;
+  return null;
+}
+function renderCompare(columns) {
+  const firstWithNotes = columns.find((c) => c.result && (c.result.corrections.length || c.result.notices.length));
+  const cols = columns.map((column) => {
+    const result = column.result;
+    const body = !result
+      ? [el("div", { class: "msg warn" }, column.unavailable || "unavailable")]
+      : result.hits.length === 0
+        ? [el("div", { class: "muted" }, "no results")]
+        : result.hits.map((hit, i) => {
+            let move = null;
+            if (column.mode === "hybrid_rerank" && hit.fused_rank) {
+              const delta = hit.fused_rank - (i + 1);
+              if (delta > 0) move = el("span", { class: "up" }, ` ▲${delta}`);
+              else if (delta < 0) move = el("span", { class: "down" }, ` ▼${-delta}`);
+            }
+            return el("div", { class: "card" },
+              el("div", { class: "t" }, el("span", { class: "rank" }, i + 1), hit.title),
+              el("div", { class: "p" }, `${hit.sku} · score ${fmt(hit.final_score)}`,
+                provenance(column.mode, hit) ? " · " + provenance(column.mode, hit) : "", move));
+          });
+    return el("div", { class: "col" },
+      el("h3", {}, el("span", {}, MODE_LABEL[column.mode] || column.mode, " ", result ? rerankBadge(result) : null),
+        result ? el("span", { class: "lat" }, `${result.total_ms.toFixed(0)} ms`) : null),
+      ...body);
+  });
+  return el("div", {}, firstWithNotes ? messages(firstWithNotes.result) : null, el("div", { class: "cols" }, cols));
+}
+
+// ---------------------------------------------------------------- evaluation results
+let resultsLoaded = false;
+async function loadResults() {
+  if (resultsLoaded) return;
+  const out = document.getElementById("results-out");
+  try {
+    const summary = await api("/evaluation");
+    out.replaceChildren(renderResults(summary));
+    resultsLoaded = true;
+  } catch (err) {
+    out.replaceChildren(errorBox(err));
+  }
+}
+function boldBest(values) {
+  const best = Math.max(...values.filter((v) => v !== null && v !== undefined));
+  return values.map((v) => (v === null || v === undefined ? el("span", { class: "muted" }, "–")
+    : Math.abs(v - best) < 1e-9 ? el("span", { class: "best" }, fmt(v)) : fmt(v)));
+}
+function renderResults(summary) {
+  const runs = summary.runs;
+  const metrics = ["hit@1", "hit@5", "mrr@10", "ndcg@10", "recall@50"];
+  const overallCols = metrics.map((m) => boldBest(runs.map((r) => r.overall[m])));
+  const overall = el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "run"), metrics.map((m) => el("th", { class: "n" }, m)))),
+    el("tbody", {}, runs.map((r, i) => el("tr", {}, el("td", {}, r.name),
+      overallCols.map((col) => el("td", { class: "n" }, col[i]))))));
+  const typeRows = TYPE_ORDER.filter((t) => runs.some((r) => r.per_type[t])).map((t) => {
+    const n = runs.find((r) => r.per_type[t]).per_type[t].n;
+    const cells = boldBest(runs.map((r) => (r.per_type[t] ? r.per_type[t]["ndcg@10"] : null)));
+    return el("tr", {}, el("td", {}, `${t} (n=${n})`), cells.map((c) => el("td", { class: "n" }, c)));
+  });
+  const perType = el("table", {},
+    el("thead", {}, el("tr", {}, el("th", {}, "query type"), runs.map((r) => el("th", { class: "n" }, r.name)))),
+    el("tbody", {}, typeRows));
+  const zeroRows = runs.filter((r) => r.zero_result).map((r) => el("tr", {},
+    el("td", {}, r.name), el("td", { class: "n" }, fmt(r.zero_result.threshold, 3)),
+    el("td", { class: "n" }, fmt(r.zero_result.zero_result_accuracy)),
+    el("td", { class: "n" }, fmt(r.zero_result.zero_result_hard_accuracy)),
+    el("td", { class: "n" }, fmt(r.zero_result.false_abstain_rate))));
+  return el("div", {},
+    el("div", { class: "note" }, `Test split · created ${summary.created} · configuration tuned on the dev split only: `,
+      el("code", {}, JSON.stringify(summary.final_config.overrides))),
+    el("h2", {}, "Overall (answerable queries)"), overall,
+    el("h2", {}, "NDCG@10 per query type"), perType,
+    zeroRows.length ? el("h2", {}, "Zero-result detection (rerank modes)") : null,
+    zeroRows.length ? el("table", {}, el("thead", {}, el("tr", {}, ["run", "threshold", "zero_result acc",
+      "zero_result_hard acc", "false-abstain"].map((h, i) => el("th", i ? { class: "n" } : {}, h)))),
+      el("tbody", {}, zeroRows)) : null,
+    el("p", { class: "note" }, "Best value per row in bold. Full analysis: docs/EVALUATION.md."));
+}
+
+// ---------------------------------------------------------------- start
+examples("search-examples", "search-form");
+examples("compare-examples", "compare-form");
+loadHealthAndStats();
+</script>
+</body>
+</html>

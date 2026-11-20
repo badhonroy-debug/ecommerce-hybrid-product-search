@@ -132,6 +132,10 @@ class EvalConfigMismatchError(_UserError):
     code = "EVAL_CONFIG_MISMATCH"
 
 
+class EvalResultsMissingError(_UserError):
+    code = "EVAL_RESULTS_MISSING"
+
+
 class ModelLoadError(AppError):
     code = "MODEL_LOAD_FAILED"
 

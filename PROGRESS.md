@@ -10,7 +10,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [x] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
 - [x] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
 - [x] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
-- [ ] Phase 8 — FastAPI layer + demo page at `/ui` (scope added 2026-11-20, D-020)
+- [x] Phase 8 — FastAPI layer + demo page at `/ui` (scope added 2026-11-20, D-020)
 - [ ] Phase 9 — (Optional) Framework parity: LangChain, LlamaIndex
 
 ## Phase 1 — done (2026-11-20)
@@ -54,6 +54,8 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - `make lint test`: clean; 148 passed. `golden check`: 1 error, 4 warnings, 17 info (exit 1).
 
 ## Deviations
+- Phase 8: error schema adds a nullable `hint`; extra endpoints `/compare` and `/evaluation` for the
+  demo page; searches serialized with a lock; startup failures keep the app up in 503 mode (D-024).
 - Phase 7: evaluation-only settings (Cohere throttle 9 rpm + 5×5 s-base backoff, service rerank
   timeout 900 s) and memoized local reranking (D-023); `eval --report` and `--cohere-rpm` options
   added to the SPEC §13 CLI.
@@ -172,10 +174,29 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   A test caught a fallback-count bug before any results were used (D-023).
 - `make lint test`: ruff + format + mypy strict clean; 350 passed.
 
+## Phase 8 — done (2026-11-20)
+- `shopsearch/api.py` (lifespan loading + warm-up, startup-failure 503 mode, request-id middleware,
+  one error schema, lock-serialized search; `/search`, `/compare`, `/products/{id}`, `/health`,
+  `/stats`, `/evaluation`, `/ui`), `shopsearch/web/index.html` (demo page), `SearchService.warm_up /
+  health / stats`, `service.index_manifest / evaluation_summary`, CLI `stats`. API/demo use RRF
+  (the settings default; D-024).
+- Real run: `uvicorn shopsearch.api:app` on the real indexes. `/health` ok with the embedder,
+  local and Cohere rerankers loaded at startup; default `/search` reranked by local in ~0.8 s;
+  `/compare "couch"` shows bm25 = no results vs dense/hybrid/rerank = sofas; `/products`, `/stats`
+  (fusion rrf), `/evaluation`, `/ui` (21 KB, text/html) all 200; errors 400/422/404 in the schema
+  with the request id echoed; `--reranker cohere` via the API works (1 real call; 217 total).
+  The page's JavaScript passes `node --check`. It has **not** been clicked through in a browser
+  by me: please open http://127.0.0.1:8000/ui.
+- Tests: 378 default (+28): lifespan loads once, health, startup failure → 503 schema, every mode,
+  every filter in every mode through HTTP, exact SKU and corrections, 9 error cases (status + code
+  + schema + request id), hint text, request-id echo, internal errors hide details, products,
+  stats, compare, evaluation (missing / present), page self-contained (no external URLs, no
+  innerHTML, only existing endpoints).
+- `make lint test`: ruff + format + mypy strict clean; 378 passed.
+
 ## Open issues
 - Local reranking costs ≈ 580 ms p50 per query for 25 candidates on this CPU (D-022, EVALUATION §6).
-- Evaluation recommendation: RRF should be the default fusion (convex did not generalize). Changing
-  FUSION_METHOD for the API/demo is your call; the evaluated "final config" stays as recorded.
+- The demo page needs a manual click-through in a browser (not automated here).
 - Known BM25 artifact: the brand code `OAK` collides with the material "oak" because SKUs are
   indexed (D-018). Mild; measurable in phase 7.
 - `stats` command deferred to the API phase (D-018).

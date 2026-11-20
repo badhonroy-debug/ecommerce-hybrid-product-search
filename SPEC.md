@@ -250,6 +250,8 @@ Friendly errors: index missing (suggest `shopsearch index`), index/model mismatc
 ## 15. FastAPI (last phase, thin wrapper over service.py)
 - GET /search with the same parameters as the CLI (validated query params),
   GET /products/{product_id}, GET /health (indexes loaded, models loaded), GET /stats.
+  Added for the demo page (D-024): GET /compare (every mode side by side, as the CLI's
+  `compare`) and GET /evaluation (the saved test-split results).
 - Models and indexes loaded once in lifespan; consistent error schema
   {error, code, request_id}; no stack traces to clients.
 - Demo page (added 2026-11-20 for a team showcase; docs/DECISIONS.md D-020): GET /ui serves

@@ -38,6 +38,25 @@ The first search with reranking downloads the MiniLM cross-encoder (~80 MB) into
 Exit codes: 0 ok (also for zero results), 1 user error (bad filter, missing index or key),
 2 system error.
 
+## API and demo page
+
+```powershell
+uv run uvicorn shopsearch.api:app            # then open http://127.0.0.1:8000/ui
+```
+
+| endpoint | purpose |
+|---|---|
+| `GET /ui` | demo page: Search (filters, explain), Compare modes (4 columns), Evaluation results |
+| `GET /search?q=...&mode=&reranker=&brand=&category=&min_price=&max_price=&in_stock=&min_rating=&top_k=&explain=` | same parameters as the CLI |
+| `GET /compare?q=...&top_k=5` | every mode side by side |
+| `GET /products/{product_id}` | one product |
+| `GET /health` · `GET /stats` · `GET /evaluation` | readiness and loaded models · catalog/config/index manifest · saved test results |
+| `GET /docs` | interactive OpenAPI docs (FastAPI) |
+
+Errors always look like `{"error": ..., "code": "UNKNOWN_BRAND", "request_id": ..., "hint": ...}`.
+Models load once at startup (~2 s). The local Qdrant index allows one process at a time, so stop the
+server before running `shopsearch search` / `index` from the CLI.
+
 ## Architecture
 
 ```mermaid
@@ -116,4 +135,5 @@ From `docs/EVALUATION.md` (test split, 58 queries; the configuration was tuned o
   retrievers live in one engine with server-side filtering.
 - **Larger catalogs** and a server Qdrant (payload indexes, concurrency), plus GPU or smaller
   rerankers to bring reranking latency down.
-- The FastAPI layer and the `/ui` demo page (phase 8).
+- Server Qdrant + a thread-safe query cache so the API can serve concurrent requests (the
+  demo serializes searches with a lock).

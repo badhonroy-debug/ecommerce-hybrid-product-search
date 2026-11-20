@@ -69,6 +69,10 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 # basetemp inside the repo (gitignored): FASTEMBED_CACHE_PATH may never be under the system temp dir.
 addopts = "-ra --strict-markers -m 'not model and not live' --basetemp=.pytest_tmp"
+filterwarnings = [
+    # Starlette 1.x nudges TestClient users toward `httpx2`; the httpx-based client still works.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
 markers = [
     "model: downloads/loads real fastembed models into FASTEMBED_CACHE_PATH (make test-model)",
     "live: calls the real Cohere API; hard budget of 20 calls (make test-live)",

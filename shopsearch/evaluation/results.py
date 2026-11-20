@@ -65,7 +65,7 @@ def metadata(settings: Settings, catalog_sha: str, golden_sha: str) -> dict[str,
 
 def _write(path: Path, data: dict[str, Any]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, default=str) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2, default=str) + "\n", encoding="utf-8", newline="\n")
     return path
 
 

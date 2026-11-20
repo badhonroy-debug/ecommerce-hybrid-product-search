@@ -265,6 +265,39 @@ def compare(
         )
 
 
+@app.command()
+def stats() -> None:
+    """Catalog counts, index manifest and model names (SPEC §13)."""
+    settings = _settings()
+    with service.open_search_service(settings) as search_service:
+        data = search_service.stats()
+    manifest = service.index_manifest(settings) or {}
+    console.print(
+        f"[bold]{data['products']}[/] products ({data['in_stock']} in stock), "
+        f"{len(data['brands'])} brands, {len(data['categories'])} categories, "
+        f"{len(data['subcategories'])} subcategories; price {data['price_range'][0]:.2f}"
+        f" to {data['price_range'][1]:.2f}",
+        highlight=False,
+    )
+    console.print(f"Brands: {', '.join(data['brands'])}", highlight=False)
+    console.print(f"Categories: {', '.join(data['categories'])}", highlight=False)
+    models = data["models"]
+    console.print(
+        f"Models: embedding {models['embedding']}, local reranker {models['local_reranker']}, "
+        f"Cohere {models['cohere_reranker']} (rerankers available: "
+        f"{', '.join(data['rerankers_available'])})",
+        highlight=False,
+    )
+    console.print(f"Config: {data['config']}", highlight=False)
+    info = manifest.get("info", {})
+    console.print(
+        f"Index: catalog sha256 {str(manifest.get('catalog_sha256', '?'))[:12]}…, "
+        f"built {info.get('built_at', '?')}, bm25 {manifest.get('bm25')}, "
+        f"dense {manifest.get('dense')}",
+        highlight=False,
+    )
+
+
 @app.command("eval")
 def evaluate(
     split: Annotated[
