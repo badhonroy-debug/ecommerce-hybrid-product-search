@@ -61,7 +61,7 @@ def test_semantic_sanity(embedder: FastEmbedEmbedder) -> None:
 
 
 def test_installed_fastembed_adds_no_query_prefix(real_settings: Settings) -> None:
-    """D-002, empirically: for this model query_embed(x) == embed(x), so our prefix is the only one."""
+    """D-002, empirically: query_embed(x) == embed(x) here, so our prefix is the only one."""
     from fastembed import TextEmbedding
 
     model = TextEmbedding(
