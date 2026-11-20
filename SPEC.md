@@ -93,8 +93,11 @@ Fail at startup with a clear message for invalid or missing settings.
   character, to stress exact matching.
 - Include product variants (same model in several colors/sizes) and near-duplicates
   across brands, so reranking has real work to do.
-- Descriptions are built from varied templates and a synonym pool (sofa/couch,
-  headphones/earphones, laptop/notebook) so semantic queries don't just repeat title words.
+- Descriptions are built from varied templates and a synonym pool (sofa/settee,
+  headphones/headset) so semantic queries don't just repeat title words.
+- Held-out query synonyms (couch, earphones, notebook stand, bookcase, sneakers, jogging,
+  sunblock, ...) NEVER appear in the catalog text of the subcategory they refer to, so synonym
+  queries can only be answered semantically (docs/DECISIONS.md D-013).
 - Validate on load with Pydantic; reject the file with a clear report on duplicate
   product_id or sku, missing fields, invalid prices or ratings.
 
@@ -105,10 +108,15 @@ Fail at startup with a clear message for invalid or missing settings.
   exact_sku ("BRD-ELE-10442"), partial_model ("mx-400 mouse"), brand_category
   ("Nordwave headphones"), semantic ("something to keep coffee hot all morning"),
   attribute ("waterproof running jacket size M"), filtered ("wireless keyboard under 50"),
-  typo ("nordwav headphnes"), synonym ("couch" when catalog says sofa),
-  zero_result (things not in the catalog, expected empty or low-confidence).
+  typo ("nordwav headphnes"), spelling_variant ("moisturiser"), synonym ("couch" when
+  catalog says sofa), zero_result (things not in the catalog, expected empty or
+  low-confidence), zero_result_hard (not in the catalog but sharing words with it, e.g.
+  "garden hose reel"); zero_result_hard is reported separately.
 - About half generated from catalog data, about half written by hand as paraphrases.
   Generated queries must not copy title strings verbatim (that would unfairly favor BM25).
+- Hand-written queries (data/golden_handwritten.yaml) carry their own split, assigned once
+  (stratified per type, seeded) and frozen. `shopsearch golden check` validates the whole set
+  against the catalog before any evaluation (exit 1 on errors).
 - Tune parameters on the dev split only; report final numbers on the test split.
 
 ## 6. Text processing for BM25
@@ -208,6 +216,9 @@ reranked, stage_latency_ms {analyze, bm25, embed, dense, fusion, rerank}, total_
   (best demo command)
 - `eval [--split dev|test] [--compare] [--reranker ...]`
 - `stats` — product count, brands, categories, index manifest, model names
+- `golden check [--issues-only]` — validate golden queries against the catalog: rule match
+  counts, unknown attribute keys/values, unanswerable/broad queries, synonym-term document
+  counts, duplicate ids, splits, counts per type per split
 `--explain` shows, for each hit, its rank in each list, the RRF contribution of each list,
 the rerank score, and the rank change caused by reranking.
 Exit codes: 0 ok (including zero results), 1 user error, 2 system error.
@@ -227,8 +238,9 @@ Friendly errors: index missing (suggest `shopsearch index`), index/model mismatc
   local, hybrid_rerank Cohere).
 - Report overall AND per query_type (this table is the main POC result), written to
   docs/EVALUATION.md with the configuration used.
-- zero_result queries are scored on whether the top hit's rerank score falls below a
-  threshold; report it separately, not inside the other metrics. Thresholds are tuned on
+- zero_result and zero_result_hard queries are scored on whether the top hit's rerank score
+  falls below a threshold; report them separately (from each other and from the other
+  metrics). Thresholds are tuned on
   the dev split separately per reranker (local cross-encoder logits vs Cohere 0–1 scores)
   and both are recorded in docs/EVALUATION.md. For bm25, dense and hybrid the zero_result
   metric is reported as n/a.

@@ -89,6 +89,7 @@ A test keeps `.env.example` and `Settings` in sync.
 
 ## D-012 Golden set construction (phase 2, 2026-11-20)
 - 104 queries: 55 generated, 49 hand-written; every type has 11 except semantic (16).
+  (Superseded by the review in D-013/D-014: now 109 = 56 generated + 53 hand-written.)
 - Hand-written queries are **label rules** in `data/golden_handwritten.yaml`
   (`{grade, where}` over product fields / attributes, `__gte`/`__lte`, any-of lists); the generator
   materializes product ids. A product's grade is its best matching rule. Products failing the
@@ -102,9 +103,85 @@ A test keeps `.env.example` and `Settings` in sync.
   typos); a test asserts no query contains any full product title.
 - dev/test split: stratified by query_type, seeded (`golden:<seed>`), dev gets the extra one when
   a type has an odd count.
-- Known property: `h-attribute-01` ("waterproof running jacket size M") has **no grade-2 product**
-  in the seed-42 catalog (no waterproof running jacket comes in M); its 6 grade-1 labels are the
-  other sizes. Kept as-is: it's a realistic "exact item unavailable" query.
+- (Superseded) `h-attribute-01` had no grade-2 product in the first catalog. After the vocabulary
+  change in D-013 the catalog was regenerated and it now has 2 grade-2 products. `h-attribute-02`
+  ("27 inch 4k monitor") is now the unanswerable one; see PROGRESS.md open issues.
+
+## D-013 Held-out query synonyms (golden review, 2026-11-20)
+- `vocab.QUERY_SYNONYMS` lists, per subcategory, synonym phrases reserved for queries. They were
+  removed from the description synonym pool, so they never appear in that subcategory's catalog
+  text. Covers every word you asked for: couch, earphones, notebook, bookcase, sneakers, jogging,
+  sunblock.
+- Generated synonym queries now draw only from these held-out phrases, skipping any phrase that
+  already appears inside a hand-written query (no "sunblock" duplicate of "sunblock spf 50").
+- "Key terms" of a synonym query = its BM25 tokens minus the canonical subcategory name/noun and
+  minus rule attribute names/values (so "spf 50" in "sunblock spf 50" isn't flagged). A test asserts
+  no key term appears in any target product's text. The test caught one real leak: "free weights"
+  vs the closing sentence "Free returns within 30 days." "free weights" was dropped, so dumbbells
+  keep only "hand weights".
+- Some held-out words still appear in *other* subcategories ("notebook": 3 backpack descriptions,
+  "desk": 70 desk products). That's allowed (they aren't targets) and is shown by `golden check`.
+- shampoos has no held-out phrase ("hair wash" would share "hair" with every shampoo).
+
+## D-014 Golden validator, new query types, frozen hand-written splits (2026-11-20)
+- `shopsearch golden check` (service.check_golden_set → data/golden_check.py) validates generated +
+  hand-written queries against the catalog on disk. **Errors** (exit 1): schema problems,
+  duplicate ids, missing/invalid split, unknown brand/category/subcategory/filter values, attribute
+  keys not used by the rule's subcategory, attribute values that don't occur there (numbers compare
+  numerically, strings exactly, bools only with bools), unanswerable queries (0 grade-2 products),
+  held-out synonym terms present in target products. **Warnings**: a rule matching 0 products, a
+  type with < 4 test queries. **Info**: grade-2 set > 25 products.
+- New query types `spelling_variant` (h-typo-03 "glowmere moisturiser", id kept) and
+  `zero_result_hard` (h-zero-06..10, ids kept). Both zero-result types have no labels and are
+  reported separately.
+- Hand-written entries now carry `split`, assigned once by `assign_handwritten_splits` (stratified,
+  seed "handwritten-split:42"); a test re-derives and compares them. Generated queries are split per
+  type so that the *combined* dev/test counts differ by at most one.
+- Generated `partial_model` count 11 → 12 so the four code-style queries cover every spelling:
+  `QA-630`, `tr675`, `xq 320`, `om-730` (rotation MX-400 / mx400 / mx 400 / mx-400).
+- Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
+  brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
+
+## D-017 Golden set frozen: git tag `golden-v1` (2026-11-20)
+- Added 12 approved hand-written queries: h-spelling-01..07 (spelling_variant), h-zero-12..13
+  (zero_result), h-zero-14..16 (zero_result_hard).
+- Splits: option A. `assign_handwritten_splits` was re-run over the final 65 hand-written queries.
+  6 existing queries moved (h-synonym-01 dev→test, h-synonym-02 test→dev, h-zero-05 dev→test,
+  h-zero-11 test→dev, h-zero-08 test→dev, h-zero-09 dev→test). No evaluation had been run, so
+  nothing leaked.
+- Final set: 121 queries (63 dev / 58 test); every type has ≥ 4 test queries. `golden check`:
+  0 errors, 0 warnings, 22 info.
+- Frozen files and SHA-256 (pinned by `tests/integration/test_golden_frozen.py`):
+  - `data/golden_handwritten.yaml` a5fbbc231ae87962fc7b10e0c1c7ed6c84cdd9d8d1ccdb29f34f49ecf38cdbf5
+  - `data/golden_queries.jsonl` 229e2aabcc58c9c5f127c403b168967a5963620a7eaebc13fdb6b73b4fe030e6
+  - `data/catalog.jsonl` de86d5ce0d90c13fcea9fbc01c650cb7ed1105653a47aae834f2cf77f36f9dfe
+  The catalog is pinned too, because the labels are only valid for this exact catalog.
+- From now on these files are **read-only**. The generator, vocabulary, golden-generation code and
+  seeds must not change in a way that alters them; the pin test and the regeneration test both
+  fail if they do. Any future change to the golden set would be a new, separately reported
+  version (golden-v2), never an edit of v1.
+
+## D-016 Validator extensions and h-attribute-02 (2026-11-20)
+- h-attribute-02 changed (your decision (a)) to "24 inch 4k monitor": grade 2 = 24" 4K (5),
+  grade 1 = other 24" (5). Generator unchanged (catalog sha256 de86d5ce… unchanged).
+- `golden check` now verifies every spelling_variant query against `BRITISH_TO_AMERICAN`: the
+  British form must occur in 0 catalog documents, and the American form must occur on every
+  grade-2 target. Counts are printed. A query with no known British word is an error.
+- Zero-result types: matching any subcategory (canonical name, noun, description synonym or
+  held-out synonym, with light stemming) is an error; per-term catalog document counts are printed.
+- zero_result vs zero_result_hard is **semantic nearness, set by a human**: "wedding dress" is
+  near apparel but shares no word with the catalog, while "dry dog food" shares "dry"/"food" but
+  is out of domain. Lexical overlap is a different axis (whether BM25 returns hits), so it is
+  reported as info and not enforced. An earlier draft of this check enforced lexical overlap as
+  the definition; it was wrong for your tags and was changed before anything was applied.
+
+## D-015 Tokenizer built early (2026-11-20)
+The synonym check counts terms "after the BM25 tokenizer", so `text/normalize.py` and
+`text/tokenizer.py` (SPEC §6: SKU whole+parts, model numbers whole+parts+joined, inch units,
+stopwords that never drop digit tokens, optional light stemming) were built in this review rather
+than in phase 3, with their unit tests. Phase 3 reuses them. Tokenizer details: hyphenated words are
+kept whole and split; boolean attribute values are not indexed as text; the SKU is not part of
+product text (the exact-SKU fast path handles it).
 
 ## D-010 Phase 1 scaffolding choices (2026-11-20)
 - Package at repo root (`shopsearch/`, SPEC §2), built with `uv_build` (`module-root = ""`).

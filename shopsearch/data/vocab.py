@@ -1,8 +1,9 @@
 """Fixed vocabulary for the synthetic catalog: fictional brands, categories, attributes, synonyms.
 
 All brand names are invented. Subcategory ``key`` is the canonical plural used in queries and
-labels; ``noun`` is the singular used in titles; ``synonyms`` never appear in titles or tags (only
-sometimes in descriptions), so synonym queries test semantic matching.
+labels; ``noun`` is the singular used in titles; ``synonyms`` never appear in titles or tags but
+may appear in descriptions. ``QUERY_SYNONYMS`` are held out entirely: they never appear anywhere
+in that subcategory's catalog text and are used only by synonym queries.
 
 Formatting placeholders in AttrSpec strings: ``{v}`` = raw value, ``{V}`` = title-cased value.
 Falsy values (False, 0) produce no title fragment, query phrase or description sentence.
@@ -122,7 +123,7 @@ _WIRELESS = flag("wireless", "Wireless", "wireless", "A Bluetooth connection kee
 SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     # ------------------------------------------------------------------ electronics
     SubcategorySpec(
-        "headphones", "electronics", "Headphones", ("earphones", "headset", "cans"),
+        "headphones", "electronics", "Headphones", ("headset", "cans"),
         (
             _WIRELESS,
             flag("noise_cancelling", "Noise-Cancelling", "noise cancelling",
@@ -137,7 +138,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for music on the go", "for calls and podcasts"),
     ),
     SubcategorySpec(
-        "speakers", "electronics", "Speaker", ("loudspeaker", "sound system", "boombox"),
+        "speakers", "electronics", "Speaker", ("loudspeaker", "sound system"),
         (
             flag("portable", "Portable", "portable", "A built-in strap makes it easy to carry."),
             flag("waterproof", "Waterproof", "waterproof",
@@ -151,7 +152,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for parties and backyard evenings", "for listening around the house"),
     ),
     SubcategorySpec(
-        "monitors", "electronics", "Monitor", ("display", "screen"),
+        "monitors", "electronics", "Monitor", ("screen",),
         (
             pick("screen_size_in", (24, 27, 32, 34), None, "{v} inch"),
             pick("resolution", ("1080p", "1440p", "4K"), "{v}", "{v}",
@@ -166,7 +167,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "smartwatches", "electronics", "Smartwatch",
-        ("fitness watch", "fitness tracker", "activity tracker"),
+        ("activity tracker", "wearable"),
         (
             flag("gps", "GPS", "gps", "Built-in GPS maps your route without a phone."),
             flag("waterproof", "Water-Resistant", "waterproof",
@@ -181,7 +182,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "power banks", "electronics", "Power Bank",
-        ("portable charger", "battery pack", "external battery"),
+        ("portable charger",),
         (
             pick("capacity_mah", (10000, 20000, 26800), "{v}mAh", "{v}mah",
                  "A {v}mAh cell refills a phone several times."),
@@ -196,7 +197,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     # ------------------------------------------------------------------ computer accessories
     SubcategorySpec(
-        "mice", "computer accessories", "Mouse", ("computer mouse", "pointing device"),
+        "mice", "computer accessories", "Mouse", ("computer mouse",),
         (
             _WIRELESS,
             flag("ergonomic", "Ergonomic", "ergonomic",
@@ -211,7 +212,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for office work", "for gaming and design"),
     ),
     SubcategorySpec(
-        "keyboards", "computer accessories", "Keyboard", ("keypad", "typing deck"),
+        "keyboards", "computer accessories", "Keyboard", ("typing deck",),
         (
             _WIRELESS,
             flag("mechanical", "Mechanical", "mechanical",
@@ -225,7 +226,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for long writing sessions", "for coding and gaming"),
     ),
     SubcategorySpec(
-        "webcams", "computer accessories", "Webcam", ("web camera", "streaming camera"),
+        "webcams", "computer accessories", "Webcam", (),
         (
             pick("resolution", ("720p", "1080p", "4K"), "{v}", "{v}",
                  "Records video in {v} resolution."),
@@ -241,7 +242,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "usb hubs", "computer accessories", "USB Hub",
-        ("docking station", "port adapter", "dongle"),
+        ("port adapter",),
         (
             pick("ports", (4, 7, 10), "{v}-Port", "{v} port"),
             flag("usb_c", "USB-C", "usb-c"),
@@ -254,7 +255,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "laptop stands", "computer accessories", "Laptop Stand",
-        ("notebook stand", "laptop riser", "laptop holder"),
+        ("laptop riser", "laptop holder"),
         (
             flag("adjustable", "Adjustable", "adjustable",
                  "Height adjusts in six steps to raise the screen toward eye level."),
@@ -269,7 +270,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     # ------------------------------------------------------------------ home & kitchen
     SubcategorySpec(
         "coffee makers", "home & kitchen", "Coffee Maker",
-        ("coffee machine", "brewer", "drip machine"),
+        ("brewer",),
         (
             pick("cups", (4, 8, 12), "{v}-Cup", "{v} cup"),
             flag("programmable", "Programmable", "programmable",
@@ -284,7 +285,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "kettles", "home & kitchen", "Electric Kettle",
-        ("water boiler", "tea kettle", "hot water pot"),
+        ("tea kettle",),
         (
             pick("capacity_l", (1.0, 1.5, 1.7), "{v}L", "{v} liter"),
             flag("temperature_control", "Variable Temperature", "temperature control",
@@ -298,7 +299,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "travel mugs", "home & kitchen", "Travel Mug",
-        ("tumbler", "thermos", "insulated cup", "commuter cup"),
+        ("tumbler", "commuter cup"),
         (
             pick("capacity_oz", (12, 16, 20, 24), "{v} oz", "{v} oz"),
             flag("insulated", "Insulated", "insulated",
@@ -312,7 +313,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for commuters", "for road trips"),
     ),
     SubcategorySpec(
-        "blenders", "home & kitchen", "Blender", ("smoothie maker", "personal blender"),
+        "blenders", "home & kitchen", "Blender", ("personal blender",),
         (
             pick("watts", (300, 600, 1000, 1500), "{v}W", "{v} watt",
                  "A {v}-watt motor crushes ice and frozen fruit."),
@@ -326,7 +327,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "air fryers", "home & kitchen", "Air Fryer",
-        ("oil-less fryer", "convection cooker"),
+        ("countertop cooker",),
         (
             pick("capacity_qt", (2, 4, 6, 8), "{v}-Quart", "{v} quart"),
             flag("digital", "Digital", "digital", "A touchscreen offers eight presets."),
@@ -340,7 +341,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     # ------------------------------------------------------------------ furniture
     SubcategorySpec(
-        "sofas", "furniture", "Sofa", ("couch", "settee"),
+        "sofas", "furniture", "Sofa", ("settee",),
         (
             pick("seats", (2, 3, 4), "{v}-Seater", "{v} seater"),
             pick("material", ("velvet", "linen", "leather", "microfiber"), "{V}", "{v}"),
@@ -353,7 +354,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for living rooms", "for apartments and lounges"),
     ),
     SubcategorySpec(
-        "office chairs", "furniture", "Office Chair", ("desk chair", "task chair"),
+        "office chairs", "furniture", "Office Chair", ("task chair",),
         (
             flag("ergonomic", "Ergonomic", "ergonomic",
                  "Contoured support follows the curve of the spine."),
@@ -367,7 +368,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for long workdays", "for home offices"),
     ),
     SubcategorySpec(
-        "desks", "furniture", "Desk", ("workstation", "writing table", "computer table"),
+        "desks", "furniture", "Desk", ("writing table", "computer table"),
         (
             flag("standing", "Standing", "standing",
                  "A quiet motor raises it to standing height at the press of a button."),
@@ -380,7 +381,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for home offices", "for study rooms"),
     ),
     SubcategorySpec(
-        "bookshelves", "furniture", "Bookshelf", ("bookcase", "shelving unit"),
+        "bookshelves", "furniture", "Bookshelf", ("shelving unit",),
         (
             pick("shelves", (3, 4, 5, 6), "{v}-Shelf", "{v} shelf"),
             pick("material", ("oak", "pine", "metal", "walnut"), "{V}", "{v}"),
@@ -391,7 +392,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for living rooms and studies", "for displaying books and plants"),
     ),
     SubcategorySpec(
-        "bed frames", "furniture", "Bed Frame", ("bed base", "platform bed"),
+        "bed frames", "furniture", "Bed Frame", ("bed base",),
         (
             flag("storage", "with Storage", "with storage",
                  "Under-bed drawers hold linens and seasonal clothes."),
@@ -404,7 +405,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     # ------------------------------------------------------------------ apparel
     SubcategorySpec(
-        "jackets", "apparel", "Jacket", ("coat", "shell", "windbreaker", "anorak"),
+        "jackets", "apparel", "Jacket", ("coat", "shell"),
         (
             pick("color", ("black", "navy", "red", "green", "gray"), "{V}", "{v}"),
             flag("waterproof", "Waterproof", "waterproof",
@@ -419,7 +420,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for wet weather", "for outdoor adventures"),
     ),
     SubcategorySpec(
-        "t-shirts", "apparel", "T-Shirt", ("tee", "crew neck top"),
+        "t-shirts", "apparel", "T-Shirt", ("crew neck top",),
         (
             pick("color", ("black", "white", "navy", "gray", "olive"), "{V}", "{v}"),
             pick("material", ("cotton", "organic cotton", "polyester", "merino"), "{V}", "{v}"),
@@ -431,7 +432,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for everyday wear", "for layering"),
     ),
     SubcategorySpec(
-        "hoodies", "apparel", "Hoodie", ("sweatshirt", "pullover", "hooded top"),
+        "hoodies", "apparel", "Hoodie", ("pullover", "hooded top"),
         (
             pick("color", ("black", "gray", "navy", "maroon"), "{V}", "{v}"),
             flag("zip", "Zip-Up", "zip up"),
@@ -444,7 +445,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for lounging and errands", "for cool mornings"),
     ),
     SubcategorySpec(
-        "jeans", "apparel", "Jeans", ("denim", "denim pants", "trousers"),
+        "jeans", "apparel", "Jeans", ("denim",),
         (
             pick("fit", ("skinny", "slim", "straight", "relaxed"), "{V}", "{v} fit"),
             flag("stretch", "Stretch", "stretch", "A touch of elastane moves with you."),
@@ -456,7 +457,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for everyday wear", "for weekend outings"),
     ),
     SubcategorySpec(
-        "socks", "apparel", "Socks", ("crew socks", "hosiery"),
+        "socks", "apparel", "Socks", ("hosiery",),
         (
             pick("material", ("cotton", "merino wool", "bamboo"), "{V}", "{v}"),
             flag("cushioned", "Cushioned", "cushioned",
@@ -470,7 +471,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     # ------------------------------------------------------------------ sports
     SubcategorySpec(
-        "running shoes", "sports", "Running Shoes", ("sneakers", "trainers", "runners"),
+        "running shoes", "sports", "Running Shoes", ("runners",),
         (
             pick("color", ("black", "white", "blue", "orange"), "{V}", "{v}"),
             pick("terrain", ("road", "trail"), "{V}", "{v}"),
@@ -485,7 +486,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for daily miles", "for race day"),
     ),
     SubcategorySpec(
-        "yoga mats", "sports", "Yoga Mat", ("exercise mat", "workout mat", "pilates mat"),
+        "yoga mats", "sports", "Yoga Mat", ("workout mat",),
         (
             pick("thickness_mm", (4, 6, 8), "{v}mm", "{v}mm",
                  "Its {v}mm layer cushions knees and wrists."),
@@ -499,7 +500,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for yoga and stretching", "for home workouts"),
     ),
     SubcategorySpec(
-        "water bottles", "sports", "Water Bottle", ("flask", "hydration bottle", "canteen"),
+        "water bottles", "sports", "Water Bottle", ("hydration bottle",),
         (
             pick("capacity_oz", (18, 24, 32, 40), "{v} oz", "{v} oz"),
             flag("insulated", "Insulated", "insulated",
@@ -512,7 +513,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for the gym and hikes", "for staying hydrated at work"),
     ),
     SubcategorySpec(
-        "dumbbells", "sports", "Dumbbells", ("hand weights", "free weights"),
+        "dumbbells", "sports", "Dumbbells", (),
         (
             pick("weight_lb", (5, 10, 15, 25, 50), "{v} lb", "{v} lb"),
             flag("adjustable", "Adjustable", "adjustable",
@@ -525,7 +526,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for home gyms", "for strength training"),
     ),
     SubcategorySpec(
-        "backpacks", "sports", "Backpack", ("rucksack", "daypack", "knapsack"),
+        "backpacks", "sports", "Backpack", ("daypack",),
         (
             pick("capacity_l", (20, 30, 45), "{v}L", "{v} liter"),
             flag("waterproof", "Waterproof", "waterproof",
@@ -540,7 +541,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     # ------------------------------------------------------------------ beauty
     SubcategorySpec(
-        "moisturizers", "beauty", "Moisturizer", ("face cream", "lotion", "hydrating cream"),
+        "moisturizers", "beauty", "Moisturizer", ("hydrator",),
         (
             pick("skin_type", ("dry", "oily", "sensitive", "combination"), "for {V} Skin",
                  "for {v} skin"),
@@ -554,7 +555,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for daily skincare", "for morning and night routines"),
     ),
     SubcategorySpec(
-        "shampoos", "beauty", "Shampoo", ("hair wash", "hair cleanser"),
+        "shampoos", "beauty", "Shampoo", ("hair cleanser",),
         (
             pick("hair_type", ("curly", "dry", "oily", "color-treated"), "for {V} Hair",
                  "for {v} hair"),
@@ -568,7 +569,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for everyday washing", "for salon-quality results at home"),
     ),
     SubcategorySpec(
-        "hair dryers", "beauty", "Hair Dryer", ("blow dryer", "hairdryer", "blower"),
+        "hair dryers", "beauty", "Hair Dryer", ("hairdryer", "blower"),
         (
             pick("watts", (1200, 1800, 2000), "{v}W", "{v} watt"),
             flag("ionic", "Ionic", "ionic",
@@ -582,7 +583,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
     ),
     SubcategorySpec(
         "electric toothbrushes", "beauty", "Electric Toothbrush",
-        ("sonic toothbrush", "power toothbrush"),
+        ("power toothbrush",),
         (
             pick("modes", (2, 3, 5), "{v}-Mode", "{v} mode"),
             flag("pressure_sensor", None, "pressure sensor",
@@ -595,7 +596,7 @@ SUBCATEGORIES: tuple[SubcategorySpec, ...] = (
         ("for healthier gums", "for daily oral care"),
     ),
     SubcategorySpec(
-        "sunscreens", "beauty", "Sunscreen", ("sunblock", "sun lotion", "sun cream"),
+        "sunscreens", "beauty", "Sunscreen", ("sun lotion", "sun cream"),
         (
             pick("spf", (30, 50, 70), "SPF {v}", "spf {v}"),
             flag("water_resistant", "Water-Resistant", "water resistant",
@@ -626,6 +627,48 @@ CLOSING_SENTENCES: tuple[str, ...] = (
     "Reviewers praise its build quality.",
     "Free returns within 30 days.",
 )
+
+# Held-out query words (docs/DECISIONS.md D-013): synonym phrases reserved for golden queries.
+# The generator never writes them into catalog text for that subcategory (not in titles, tags,
+# attributes or descriptions), so a synonym query can only be answered semantically.
+# A test checks every subcategory's products against its held-out key terms.
+QUERY_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "headphones": ("earphones",),
+    "speakers": ("boombox",),
+    "monitors": ("display",),
+    "smartwatches": ("fitness watch",),
+    "power banks": ("battery pack",),
+    "mice": ("pointing device",),
+    "keyboards": ("keypad",),
+    "webcams": ("web camera",),
+    "usb hubs": ("dongle", "docking station"),
+    "laptop stands": ("notebook stand",),
+    "coffee makers": ("coffee machine",),
+    "kettles": ("water boiler",),
+    "travel mugs": ("thermos",),
+    "blenders": ("smoothie maker",),
+    "air fryers": ("convection oven",),
+    "sofas": ("couch",),
+    "office chairs": ("desk chair",),
+    "desks": ("workstation",),
+    "bookshelves": ("bookcase",),
+    "bed frames": ("platform bed",),
+    "jackets": ("windbreaker", "anorak"),
+    "t-shirts": ("tee",),
+    "hoodies": ("sweatshirt",),
+    "jeans": ("trousers",),
+    "socks": ("crew socks",),
+    "running shoes": ("sneakers", "trainers", "jogging shoes"),
+    "yoga mats": ("exercise mat", "pilates mat"),
+    "water bottles": ("flask", "canteen"),
+    "dumbbells": ("hand weights",),  # not "free weights": "Free returns..." closing sentence
+    "backpacks": ("rucksack", "knapsack"),
+    "moisturizers": ("face cream", "lotion"),
+    "shampoos": (),
+    "hair dryers": ("blow dryer",),
+    "electric toothbrushes": ("sonic toothbrush",),
+    "sunscreens": ("sunblock",),
+}
 
 SUBCATEGORY_BY_KEY: dict[str, SubcategorySpec] = {s.key: s for s in SUBCATEGORIES}
 BRAND_BY_NAME: dict[str, Brand] = {b.name: b for b in BRANDS}

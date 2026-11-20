@@ -43,6 +43,16 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   no-title-copy, per-type label checks, small-catalog skipping, label-rule semantics, typo maker.
 - `make lint test`: ruff + format + mypy strict clean; 109 passed.
 
+## Phase 2 review — golden validator (2026-11-20)
+- `shopsearch golden check [--issues-only]` + `service.check_golden_set` + `data/golden_check.py`.
+- Tokenizer/normalizer built early for the synonym-term counts (D-015).
+- Held-out query synonyms; generated synonym queries use them only (D-013).
+- YAML: new header, `split` on every entry, h-semantic-01 grade-1 rule removed, h-typo-03 →
+  spelling_variant, h-typo-04..07 added, h-zero-06..10 → zero_result_hard (D-014).
+- partial_model covers `QA-630` / `tr675` / `xq 320` / `om-730` spellings; 12 queries.
+- Data regenerated: 1,500 products, 109 queries (58 dev / 51 test), 0 skipped.
+- `make lint test`: clean; 148 passed. `golden check`: 1 error, 4 warnings, 17 info (exit 1).
+
 ## Deviations
 - `shopsearch/log.py` instead of `logging.py` (D-010).
 - Added setting `GOLDEN_HANDWRITTEN_PATH` (D-009).
@@ -51,9 +61,14 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   split generator.py's responsibilities) and created `retrieval/filters.py` early for the shared
   filter predicate (D-011, D-012).
 
+## Golden set frozen (2026-11-20): tag `golden-v1`
+- 121 queries (63 dev / 58 test), every type ≥ 4 test; `golden check` 0 errors / 0 warnings.
+- `data/golden_handwritten.yaml`, `data/golden_queries.jsonl`, `data/catalog.jsonl` are read-only,
+  pinned by sha256 in `tests/integration/test_golden_frozen.py` (D-017).
+
 ## Open issues
-- **Review needed:** `data/golden_handwritten.yaml` (49 queries) before phase 3. After your OK it is
-  frozen. Note `h-attribute-01` has no grade-2 product in this catalog (D-012).
+_None._ Next: phase 3 (BM25 retriever, `index`, `search --mode bm25`). The tokenizer is already
+built (D-015).
 - **`.env`: `FASTEMBED_CACHE_PATH=` is empty** (checked key presence only, never values). Phase 2 ran
   with it set for the process only. Please set `FASTEMBED_CACHE_PATH=D:\dev-cache\fastembed` in
   `.env` before phase 4. `COHERE_API_KEY` is present.

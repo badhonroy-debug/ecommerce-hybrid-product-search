@@ -73,8 +73,13 @@ class QueryType(StrEnum):
     ATTRIBUTE = "attribute"
     FILTERED = "filtered"
     TYPO = "typo"
+    SPELLING_VARIANT = "spelling_variant"  # e.g. British spelling ("moisturiser")
     SYNONYM = "synonym"
     ZERO_RESULT = "zero_result"
+    ZERO_RESULT_HARD = "zero_result_hard"  # not in catalog, but shares words with it
+
+
+ZERO_RESULT_TYPES = frozenset({QueryType.ZERO_RESULT, QueryType.ZERO_RESULT_HARD})
 
 
 class SearchFilters(_Frozen):
@@ -167,8 +172,8 @@ class GoldenQuery(_Frozen):
 
     @model_validator(mode="after")
     def _labels_match_type(self) -> GoldenQuery:
-        if self.query_type is QueryType.ZERO_RESULT and self.relevant:
-            raise ValueError("zero_result queries must have no relevant products")
-        if self.query_type is not QueryType.ZERO_RESULT and not self.relevant:
+        if self.query_type in ZERO_RESULT_TYPES and self.relevant:
+            raise ValueError(f"{self.query_type} queries must have no relevant products")
+        if self.query_type not in ZERO_RESULT_TYPES and not self.relevant:
             raise ValueError(f"{self.query_type} query needs at least one relevant product")
         return self

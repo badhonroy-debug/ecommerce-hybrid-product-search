@@ -16,7 +16,7 @@ from shopsearch.data.golden import (
 )
 from shopsearch.data.labels import rule_matches
 from shopsearch.errors import GoldenValidationError
-from shopsearch.models import Product, QueryType
+from shopsearch.models import ZERO_RESULT_TYPES, Product, QueryType
 from shopsearch.retrieval.filters import product_matches
 from tests.conftest import HANDWRITTEN_PATH
 
@@ -31,7 +31,12 @@ def test_size_and_balance(default_golden: GoldenBuild) -> None:
     assert len(queries) >= 80
     counts = Counter(q.query_type for q in queries)
     assert set(counts) == set(QueryType)
-    assert min(counts.values()) >= 10
+    # spelling_variant and zero_result_hard were split out of typo / zero_result on review
+    # (DECISIONS D-014); the core types keep >= 10 queries, zero-result variants >= 10 combined.
+    small = {QueryType.SPELLING_VARIANT, QueryType.ZERO_RESULT, QueryType.ZERO_RESULT_HARD}
+    assert min(n for t, n in counts.items() if t not in small) >= 10
+    assert counts[QueryType.ZERO_RESULT] + counts[QueryType.ZERO_RESULT_HARD] >= 10
+    assert counts[QueryType.SPELLING_VARIANT] >= 1
     generated = sum(1 for q in queries if q.query_id.startswith("g-"))
     assert 0.4 <= generated / len(queries) <= 0.6  # about half generated, half hand-written
 
@@ -95,7 +100,7 @@ def test_partial_model_queries(
         }
         assert set(q.relevant) == expected
         code_style += "-" in model
-        assert model.lower().replace("-", "")[:2] in q.query.replace("-", "")
+        assert model.lower().replace("-", "")[:2] in q.query.lower().replace("-", "")
     assert code_style >= 3
 
 
@@ -121,8 +126,8 @@ def test_filtered_queries_have_filters(default_golden: GoldenBuild) -> None:
 
 
 def test_zero_result_queries_have_no_labels(default_golden: GoldenBuild) -> None:
-    zero = [q for q in default_golden.queries if q.query_type is QueryType.ZERO_RESULT]
-    assert zero
+    zero = [q for q in default_golden.queries if q.query_type in ZERO_RESULT_TYPES]
+    assert {q.query_type for q in zero} == set(ZERO_RESULT_TYPES)
     assert all(not q.relevant for q in zero)
 
 
@@ -144,7 +149,7 @@ def test_handwritten_labels_follow_their_rules(default_products: list[Product]) 
 def test_small_catalogs_skip_instead_of_failing(size: int) -> None:
     products = generate_catalog(size, 42)
     golden = generate_golden(products, 42, load_handwritten(HANDWRITTEN_PATH))
-    assert all(q.relevant or q.query_type is QueryType.ZERO_RESULT for q in golden.queries)
+    assert all(q.relevant or q.query_type in ZERO_RESULT_TYPES for q in golden.queries)
     if size < 30:
         assert golden.skipped  # most hand-written rules can't match a tiny catalog
 
@@ -178,11 +183,13 @@ def test_handwritten_validation_collects_problems(tmp_path: Path) -> None:
     path = _yaml(
         tmp_path,
         """
-- {id: a, query: lawn mower, type: zero_result, labels: [{grade: 2, where: {brand: X}}]}
-- {id: b, query: couch, type: synonym}
-- {id: c, query: couch, type: synonym, labels: [{grade: 3, where: {subcategory: sofas}}]}
-- {id: d, query: couch, type: synonym, labels: [{grade: 2, where: {subcategory: sofas}}]}
-- {id: d, query: sofa, type: synonym, labels: [{grade: 2, where: {subcategory: sofas}}]}
+- {id: a, query: lawn mower, type: zero_result, split: dev, labels: [{grade: 2, where: {brand: X}}]}
+- {id: b, query: couch, type: synonym, split: dev}
+- {id: c, query: couch, type: synonym, split: dev, labels: [{grade: 3, where: {brand: K}}]}
+- {id: d, query: couch, type: synonym, split: dev, labels: [{grade: 2, where: {brand: K}}]}
+- {id: d, query: sofa, type: synonym, split: test, labels: [{grade: 2, where: {brand: K}}]}
+- {id: e, query: sofa, type: synonym, split: x, labels: [{grade: 2, where: {brand: K}}]}
+- {id: f, query: sofa, type: synonym, labels: [{grade: 2, where: {brand: K}}]}
 """,
     )
     with pytest.raises(GoldenValidationError) as info:
@@ -196,6 +203,8 @@ def test_handwritten_validation_collects_problems(tmp_path: Path) -> None:
     assert "at least one label rule" in text
     assert "entry 3" in text
     assert "duplicate id 'd'" in text
+    assert "entry 6 (e): split" in text  # invalid split value
+    assert "entry 7 (f): split: Field required" in text  # missing split
 
 
 @pytest.mark.parametrize(

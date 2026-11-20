@@ -12,8 +12,15 @@ from pathlib import Path
 
 from shopsearch.config import Settings
 from shopsearch.data.generator import generate_catalog
-from shopsearch.data.golden import generate_golden, load_handwritten
-from shopsearch.data.loader import write_jsonl
+from shopsearch.data.golden import (
+    generate_golden,
+    golden_drafts,
+    load_handwritten,
+    parse_handwritten,
+    split_counts,
+)
+from shopsearch.data.golden_check import GoldenCheckReport, check_golden
+from shopsearch.data.loader import load_catalog, write_jsonl
 
 
 @dataclass(frozen=True)
@@ -43,10 +50,6 @@ def generate_data(
     catalog_sha = write_jsonl(settings.catalog_path, products)
     golden_sha = write_jsonl(settings.golden_path, golden.queries)
 
-    by_type: dict[str, dict[str, int]] = {}
-    for query in golden.queries:
-        counts = by_type.setdefault(query.query_type.value, {"dev": 0, "test": 0})
-        counts[query.split] += 1
     return GenerateReport(
         catalog_path=settings.catalog_path,
         golden_path=settings.golden_path,
@@ -56,6 +59,14 @@ def generate_data(
         golden_sha256=golden_sha,
         brands=len({p.brand for p in products}),
         products_by_category=dict(sorted(Counter(p.category for p in products).items())),
-        queries_by_type=by_type,
+        queries_by_type=split_counts(golden.queries),
         skipped_queries=golden.skipped,
     )
+
+
+def check_golden_set(settings: Settings) -> GoldenCheckReport:
+    """Validate hand-written + generated golden queries against the catalog on disk."""
+    products = load_catalog(settings.catalog_path)
+    handwritten, problems = parse_handwritten(settings.golden_handwritten_path)
+    drafts = golden_drafts(products, settings.catalog_seed, handwritten)
+    return check_golden(products, drafts, problems, stemming=settings.bm25_stemming)

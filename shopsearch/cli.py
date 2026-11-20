@@ -10,6 +10,7 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from shopsearch import __version__, service
@@ -89,6 +90,81 @@ def generate(
             f"catalog and were skipped: {', '.join(report.skipped_queries)}",
             highlight=False,
         )
+
+
+golden_app = typer.Typer(help="Golden query set tools.", no_args_is_help=True)
+app.add_typer(golden_app, name="golden")
+
+_LEVEL_STYLE = {"error": "bold red", "warning": "yellow", "info": "cyan"}
+
+
+@golden_app.command("check")
+def golden_check(
+    issues_only: Annotated[
+        bool, typer.Option("--issues-only", help="Only print queries that have issues.")
+    ] = False,
+) -> None:
+    """Validate golden queries against the catalog. Exits 1 if there are errors."""
+    report = service.check_golden_set(_settings())
+    console.print(f"Catalog: {report.catalog_size} products; queries: {len(report.queries)}")
+    for q in report.queries:
+        q_issues = report.issues_for(q.query_id)
+        if issues_only and not q_issues:
+            continue
+        filters = q.filters.model_dump(exclude_none=True) if q.filters else None
+        meta = escape(f"[{q.query_type.value} | {q.split} | {q.source}]")
+        console.print(
+            f"\n[bold]{q.query_id}[/] {meta} {escape(repr(q.query))}"
+            + (f"  filters={escape(str(filters))}" if filters else ""),
+            highlight=False,
+        )
+        for rule in q.rules:
+            console.print(f"    g{rule.grade} {rule.where} -> {rule.matches}", highlight=False)
+        console.print(f"    labels: grade2={q.grade2} grade1={q.grade1}", highlight=False)
+        for t in q.terms:
+            target = f", target docs={t.target_docs}/{t.targets}" if t.targets else ""
+            console.print(
+                f"    term {t.term!r}: catalog docs={t.catalog_docs}{target}", highlight=False
+            )
+        for v in q.variants:
+            console.print(
+                f"    spelling {v.british!r}->{v.american!r}: british docs={v.british_docs}, "
+                f"american docs={v.american_docs}, american on grade-2 targets="
+                f"{v.american_targets}/{v.targets}",
+                highlight=False,
+            )
+        if q.query_type.value.startswith("zero_result"):
+            console.print(
+                f"    matching subcategories: {q.matched_subcategories or 'none'}", highlight=False
+            )
+        for issue in q_issues:
+            console.print(
+                f"    [{_LEVEL_STYLE[issue.level]}]{issue.level.upper()}[/]: {issue.message}",
+                highlight=False,
+            )
+
+    table = Table("query_type", "dev", "test", "total", title="Queries per type per split")
+    for query_type, counts in report.counts.items():
+        flag = " [yellow](< 4 test)[/]" if counts["test"] < 4 else ""
+        table.add_row(
+            query_type + flag, str(counts["dev"]), str(counts["test"]), str(sum(counts.values()))
+        )
+    dev = sum(c["dev"] for c in report.counts.values())
+    test = sum(c["test"] for c in report.counts.values())
+    table.add_row("[bold]all", str(dev), str(test), str(dev + test))
+    console.print()
+    console.print(table)
+    for issue in (i for i in report.issues if i.query_id is None):
+        console.print(
+            f"[{_LEVEL_STYLE[issue.level]}]{issue.level.upper()}[/]: {issue.message}",
+            highlight=False,
+        )
+    console.print(
+        f"\n{report.count('error')} error(s), {report.count('warning')} warning(s), "
+        f"{report.count('info')} info"
+    )
+    if report.has_errors:
+        raise typer.Exit(1)
 
 
 def report_error(exc: AppError) -> int:
