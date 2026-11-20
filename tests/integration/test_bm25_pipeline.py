@@ -54,7 +54,7 @@ def test_index_builds_both_parts_then_skips(env: Path) -> None:
     assert forced.output.count("(--rebuild)") == 2
 
 
-@pytest.mark.parametrize("mode", ["bm25", "dense"])
+@pytest.mark.parametrize("mode", ["bm25", "dense", "hybrid"])
 def test_search_json_in_each_mode(env: Path, mode: str) -> None:
     runner.invoke(cli.app, ["index"])
     result = runner.invoke(cli.app, ["search", "speaker", "--mode", mode, "--top-k", "3", "--json"])
@@ -62,23 +62,35 @@ def test_search_json_in_each_mode(env: Path, mode: str) -> None:
     payload = json.loads(result.output)
     assert payload["mode"] == mode
     assert len(payload["hits"]) == 3
-    rank_field = f"{mode}_rank"
+    rank_field = {"bm25": "bm25_rank", "dense": "dense_rank", "hybrid": "fused_rank"}[mode]
     assert [h[rank_field] for h in payload["hits"]] == [1, 2, 3]
     stages = payload["stage_latency_ms"]
-    assert (stages["embed"] > 0) == (mode == "dense")
-    assert (stages["bm25"] > 0) == (mode == "bm25")
+    assert (stages["embed"] > 0) == (mode in ("dense", "hybrid"))
+    assert (stages["bm25"] > 0) == (mode in ("bm25", "hybrid"))
 
 
 def test_table_output_explain_and_no_results(env: Path) -> None:
     runner.invoke(cli.app, ["index"])
     table = runner.invoke(
-        cli.app, ["search", "wireless", "--mode", "dense", "--explain", "--top-k", "2"]
+        cli.app, ["search", "wireless", "--mode", "hybrid", "--explain", "--top-k", "2"]
     )
     assert table.exit_code == 0
-    assert "dense rank" in table.output
+    for column in ("bm25 rank", "dense rank", "bm25 contrib", "dense contrib", "fused rank"):
+        assert column in table.output
     empty = runner.invoke(cli.app, ["search", "zzzzqqq", "--mode", "bm25"])
     assert empty.exit_code == 0
     assert "No results" in empty.output
+
+
+def test_compare_command(env: Path) -> None:
+    runner.invoke(cli.app, ["index"])
+    result = runner.invoke(cli.app, ["compare", "speaker black", "--top-k", "3"])
+    assert result.exit_code == 0, result.output
+    for mode in ("bm25", "dense", "hybrid", "hybrid_rerank"):
+        assert mode in result.output
+    assert "arrives in phase 6" in result.output
+    assert "bm25 #" in result.output  # hybrid cells show where each hit came from
+    assert result.output.count(" ms (") == 3  # one latency line per available mode
 
 
 def test_catalog_change_requires_rebuild(env: Path) -> None:
@@ -109,7 +121,7 @@ def test_unknown_brand_filter_error(env: Path) -> None:
     assert isinstance(result.exception, UnknownBrandError)
 
 
-@pytest.mark.parametrize("mode", [SearchMode.BM25, SearchMode.DENSE])
+@pytest.mark.parametrize("mode", [SearchMode.BM25, SearchMode.DENSE, SearchMode.HYBRID])
 def test_every_filter_respected_on_real_index(env: Path, mode: SearchMode) -> None:
     runner.invoke(cli.app, ["index"])
     settings = load_settings(_env_file=None)
@@ -127,6 +139,6 @@ def test_every_filter_respected_on_real_index(env: Path, mode: SearchMode) -> No
         ):
             request = service.build_request("wireless black size", mode=mode, top_k=50, **kwargs)
             result = svc.search(request)
-            assert result.hits or mode is SearchMode.BM25  # dense always returns something
+            assert result.hits or mode is SearchMode.BM25  # dense/hybrid always return something
             for hit in result.hits:
                 assert product_matches(products[hit.product_id], request.filters), (kwargs, hit)

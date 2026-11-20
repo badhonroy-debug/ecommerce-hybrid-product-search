@@ -28,7 +28,7 @@ from shopsearch.data.golden_check import GoldenCheckReport, check_golden
 from shopsearch.data.loader import load_catalog, write_jsonl
 from shopsearch.errors import InvalidFilterError, InvalidTopKError, ModeNotAvailableError
 from shopsearch.indexing import IndexReport
-from shopsearch.interfaces import DenseRetriever, Embedder, LexicalRetriever
+from shopsearch.interfaces import Candidate, DenseRetriever, Embedder, LexicalRetriever
 from shopsearch.models import (
     Explanation,
     MatchType,
@@ -42,15 +42,24 @@ from shopsearch.models import (
     StageLatency,
 )
 from shopsearch.retrieval.filters import product_matches, validate_filters
+from shopsearch.retrieval.fusion import FusedCandidate, fuse
 from shopsearch.text.query_analyzer import QueryAnalyzer
 
 # Modes this build can serve; the others arrive in later phases (SPEC §18).
 AVAILABLE_MODES: dict[SearchMode, str | None] = {
     SearchMode.BM25: None,
     SearchMode.DENSE: None,
-    SearchMode.HYBRID: "phase 5",
+    SearchMode.HYBRID: None,
     SearchMode.HYBRID_RERANK: "phase 6",
 }
+COMPARE_MODES = (SearchMode.BM25, SearchMode.DENSE, SearchMode.HYBRID, SearchMode.HYBRID_RERANK)
+
+
+@dataclass(frozen=True)
+class CompareColumn:
+    mode: SearchMode
+    result: SearchResult | None
+    unavailable: str | None  # why this mode could not run (e.g. arrives in a later phase)
 
 
 def _ms(start: float) -> float:
@@ -119,18 +128,56 @@ class SearchService:
             ),
         )
 
+    def _fused_hit(self, fc: FusedCandidate, explain: bool) -> SearchHit:
+        product = self._by_id[fc.product_id]
+        return SearchHit(
+            product_id=product.product_id,
+            sku=product.sku,
+            title=product.title,
+            brand=product.brand,
+            price=product.price,
+            in_stock=product.in_stock,
+            final_score=fc.score,
+            bm25_rank=fc.bm25_rank,
+            dense_rank=fc.dense_rank,
+            fused_rank=fc.rank,
+            explanation=(
+                Explanation(
+                    bm25_rank=fc.bm25_rank,
+                    dense_rank=fc.dense_rank,
+                    bm25_rrf_contribution=fc.bm25_contribution,
+                    dense_rrf_contribution=fc.dense_contribution,
+                    fused_rank=fc.rank,
+                )
+                if explain
+                else None
+            ),
+        )
+
     def _check_mode(self, mode: SearchMode) -> None:
         phase = AVAILABLE_MODES[mode]
         if phase is not None:
             raise ModeNotAvailableError(
                 f"Mode {mode.value!r} is not implemented yet (arrives in {phase}).",
-                hint="use --mode bm25 or --mode dense",
+                hint="use --mode bm25, dense or hybrid",
             )
-        if mode is SearchMode.DENSE and (self._embedder is None or self._dense is None):
+        needs_dense = mode in (SearchMode.DENSE, SearchMode.HYBRID)
+        if needs_dense and (self._embedder is None or self._dense is None):
             raise ModeNotAvailableError(
-                "Dense mode needs an embedder and a dense index, and none were loaded.",
+                f"Mode {mode.value!r} needs an embedder and a dense index, and none were loaded.",
                 hint="run `uv run shopsearch index`",
             )
+
+    def compare(self, query: str, *, top_k: int = 5) -> list[CompareColumn]:
+        """Run every mode on the same query (the `compare` demo command)."""
+        columns = []
+        for mode in COMPARE_MODES:
+            try:
+                result = self.search(SearchRequest(query=query, mode=mode, top_k=top_k))
+                columns.append(CompareColumn(mode, result, None))
+            except ModeNotAvailableError as exc:
+                columns.append(CompareColumn(mode, None, exc.message))
+        return columns
 
     def search(self, request: SearchRequest) -> SearchResult:
         started = time.perf_counter()
@@ -172,30 +219,54 @@ class SearchService:
         if not analysis.bm25_tokens:
             # nothing searchable: an embedding of "the and of" would return arbitrary products
             notices.append("query has no searchable terms (only stopwords)")
-        elif request.mode is SearchMode.BM25:
-            stage = time.perf_counter()
-            candidates = self._lexical.retrieve(analysis.bm25_tokens, filters, limit)
-            latency["bm25"] = _ms(stage)
-            hits = [
-                self._hit(self._by_id[c.product_id], c.score, bm25_rank=c.rank,
-                          explain=request.explain)
-                for c in candidates[:top_k]
-            ]  # fmt: skip
-        else:  # DENSE (availability checked by _check_mode)
-            embedder, dense = self._embedder, self._dense
-            if embedder is None or dense is None:  # pragma: no cover - guarded above
-                raise ModeNotAvailableError("dense components missing")
-            stage = time.perf_counter()
-            vector = embedder.embed_query(analysis.cleaned)
-            latency["embed"] = _ms(stage)
-            stage = time.perf_counter()
-            candidates = dense.retrieve(vector, filters, limit)
-            latency["dense"] = _ms(stage)
-            hits = [
-                self._hit(self._by_id[c.product_id], c.score, dense_rank=c.rank,
-                          explain=request.explain)
-                for c in candidates[:top_k]
-            ]  # fmt: skip
+        else:
+            mode = request.mode
+            lexical: list[Candidate] = []
+            semantic: list[Candidate] = []
+            if mode in (SearchMode.BM25, SearchMode.HYBRID):
+                stage = time.perf_counter()
+                lexical = self._lexical.retrieve(analysis.bm25_tokens, filters, limit)
+                latency["bm25"] = _ms(stage)
+            if mode in (SearchMode.DENSE, SearchMode.HYBRID):
+                embedder, dense = self._embedder, self._dense
+                if embedder is None or dense is None:  # pragma: no cover - _check_mode guards
+                    raise ModeNotAvailableError("dense components missing")
+                stage = time.perf_counter()
+                vector = embedder.embed_query(analysis.cleaned)
+                latency["embed"] = _ms(stage)
+                stage = time.perf_counter()
+                semantic = dense.retrieve(vector, filters, limit)
+                latency["dense"] = _ms(stage)
+
+            if mode is SearchMode.BM25:
+                hits = [
+                    self._hit(self._by_id[c.product_id], c.score, bm25_rank=c.rank,
+                              explain=request.explain)
+                    for c in lexical[:top_k]
+                ]  # fmt: skip
+            elif mode is SearchMode.DENSE:
+                hits = [
+                    self._hit(self._by_id[c.product_id], c.score, dense_rank=c.rank,
+                              explain=request.explain)
+                    for c in semantic[:top_k]
+                ]  # fmt: skip
+            else:  # HYBRID
+                stage = time.perf_counter()
+                fused = fuse(
+                    self.settings.fusion_method,
+                    lexical,
+                    semantic,
+                    rrf_k=self.settings.rrf_k,
+                    weight_bm25=self.settings.rrf_weight_bm25,
+                    weight_dense=self.settings.rrf_weight_dense,
+                    alpha=self.settings.convex_alpha,
+                )
+                latency["fusion"] = _ms(stage)
+                hits = [self._fused_hit(fc, request.explain) for fc in fused[:top_k]]
+                if not lexical and semantic:
+                    notices.append("BM25 found no lexical match; hybrid shows dense results only")
+                if lexical and not semantic:
+                    notices.append("dense search returned nothing; hybrid shows BM25 results only")
         if not hits:
             notices.append("no matching products")
         return SearchResult(

@@ -142,6 +142,34 @@ A test keeps `.env.example` and `Settings` in sync.
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
 
+## D-021 Phase 5: fusion, hybrid mode, --explain, compare (2026-11-20)
+- `retrieval/fusion.py` holds pure functions (no I/O), so `service.py` may use them directly.
+  `rrf` uses weights 1/1 and ignores RRF_WEIGHT_*; `weighted_rrf` uses RRF_WEIGHT_BM25/DENSE;
+  `convex` = alpha × minmax(dense) + (1 − alpha) × minmax(bm25). The method comes from
+  FUSION_METHOD (no CLI flag; evaluation sets it per run).
+- **Convex all-equal guard:** a list whose scores are all equal (including a single hit)
+  normalizes to 1.0, not 0 or NaN, since nothing distinguishes them. A product missing from a
+  list gets 0 for that list in every method.
+- **Ties:** score, then better individual rank (min of its ranks), then product_id, which is fully
+  deterministic. A duplicate id inside one list keeps its best rank; a product found by both
+  lists appears once.
+- `Explanation.bm25_rrf_contribution` / `dense_rrf_contribution` hold each list's share of the
+  fused score for **every** method (for convex: the weighted normalized score). They always add
+  up to `final_score` (tested). The field names are kept from models.py.
+- Hybrid runs both retrievers with the same validated filters, then fuses
+  CANDIDATES_PER_RETRIEVER × 2 candidates at most. When one side returns nothing, the result
+  carries a notice ("hybrid shows dense results only"). The query embedding is cached, so
+  `compare` embeds once for the dense and hybrid columns.
+- `compare QUERY [--top-k N]` (SPEC §13; no filters, as specified) runs every mode via
+  `SearchService.compare`. Unavailable modes (hybrid_rerank until phase 6) show the reason in
+  their column instead of failing the command. Hybrid cells show "bm25 #x / dense #y".
+- A unit test documents why RRF is preferred when score scales differ: one BM25 outlier pushes a
+  product ranked #2 by *both* lists to last place under convex, while RRF ranks it #2.
+- Observed by hand (not evaluation): on "tr675 smartwatches" hybrid fixes dense's sibling
+  confusion (TR-675 #1), but positions 2-3 go to products both lists ranked moderately rather than
+  dense's TR-670. RRF rewards agreement between lists; phase 7 will show whether that helps per
+  query type.
+
 ## D-020 Scope change: demo page at /ui in phase 8 (2026-11-20)
 **Context.** You want to show the project to the team. SPEC.md had no frontend; the
 side-by-side story (bm25 vs dense vs hybrid vs reranked) only exists once phase 6 is done.

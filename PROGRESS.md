@@ -7,7 +7,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [x] Phase 2 — Generator + loader + golden queries (determinism + validation tests) — **awaiting your review of `data/golden_handwritten.yaml`**
 - [x] Phase 3 — Tokenizer + query analyzer + BM25 retriever + `index` / `search --mode bm25`
 - [x] Phase 4 — Dense retriever (fastembed + Qdrant local) + `--mode dense`
-- [ ] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
+- [x] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
 - [ ] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
 - [ ] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
 - [ ] Phase 8 — FastAPI layer + demo page at `/ui` (scope added 2026-11-20, D-020)
@@ -108,6 +108,23 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   rebuild independently, vanished collection, model/dim change), service dense (ranks, latency,
   cache, SKU/stopword never embed, close), CLI on-disk pipeline in both modes with filters.
 - `make lint test`: ruff + format + mypy strict clean; 269 passed. `make test-model`: 5 passed.
+
+## Phase 5 — done (2026-11-20)
+- `retrieval/fusion.py` (rrf, weighted_rrf, convex with all-equal guard, deterministic ties),
+  `SearchService` hybrid mode (both retrievers, same filters, fusion stage latency, one-sided
+  notices) and `compare()`, CLI `--explain` (per-list ranks, contributions, fused rank) and
+  `compare QUERY [--top-k]`.
+- Real run: acceptance-criterion-1 command `compare "comfortable mouse for long work days"`
+  works on the real indexes (hybrid_rerank column says "arrives in phase 6"). Hybrid fixes
+  "tr675" (exact model #1); "couch" is carried by dense alone (BM25 contributes 0); a typo'd
+  brand gets contributions from both lists.
+- Tests: 297 default (+28): hand-computed RRF / weighted RRF / convex values, both tie-break rules,
+  all-equal and single-item normalization, alpha extremes, the convex-vs-RRF outlier case,
+  duplicates appearing once, contributions adding up to the score, empty inputs; service hybrid
+  (ranks, the RRF formula against reported ranks, one-sided notice, every method, filters, SKU fast
+  path never embeds, compare columns); on-disk CLI pipeline in bm25/dense/hybrid with every
+  filter, the explain columns, and compare.
+- `make lint test`: ruff + format + mypy strict clean; 297 passed.
 
 ## Open issues
 - Known BM25 artifact: the brand code `OAK` collides with the material "oak" because SKUs are

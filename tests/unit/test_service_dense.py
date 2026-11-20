@@ -99,8 +99,98 @@ def test_dense_mode_needs_dense_components(make_settings: Callable[..., Settings
     )
     with pytest.raises(ModeNotAvailableError, match="dense index"):
         bm25_only.search(_dense("couch"))  # type: ignore[arg-type]
-    with pytest.raises(ModeNotAvailableError, match="phase 5"):
+    with pytest.raises(ModeNotAvailableError, match="'hybrid' needs an embedder"):
         bm25_only.search(service.build_request("couch", mode=SearchMode.HYBRID))
+    with pytest.raises(ModeNotAvailableError, match="phase 6"):
+        bm25_only.search(service.build_request("couch", mode=SearchMode.HYBRID_RERANK))
+
+
+# ------------------------------------------------------------------ hybrid (phase 5)
+def _hybrid(query: str, **kw: object) -> object:
+    return service.build_request(query, mode=SearchMode.HYBRID, **kw)  # type: ignore[arg-type]
+
+
+def test_hybrid_fuses_both_lists(parts: tuple[SearchService, FakeEmbedder]) -> None:
+    svc, inner = parts
+    result = svc.search(_hybrid("speaker black", top_k=10, explain=True))  # type: ignore[arg-type]
+    assert [h.fused_rank for h in result.hits] == list(range(1, 11))
+    scores = [h.final_score for h in result.hits]
+    assert scores == sorted(scores, reverse=True)
+    assert all(h.bm25_rank is not None or h.dense_rank is not None for h in result.hits)
+    assert any(h.bm25_rank is not None and h.dense_rank is not None for h in result.hits)
+    for hit in result.hits:
+        assert hit.explanation is not None
+        total = hit.explanation.bm25_rrf_contribution + hit.explanation.dense_rrf_contribution
+        assert total == pytest.approx(hit.final_score)
+        assert hit.explanation.fused_rank == hit.fused_rank
+    ids = [h.product_id for h in result.hits]
+    assert len(ids) == len(set(ids))  # a product found by both lists appears once
+    assert result.stage_latency_ms.bm25 > 0
+    assert result.stage_latency_ms.dense > 0
+    assert inner.query_calls == 1
+
+
+def test_hybrid_rrf_value_matches_its_ranks(parts: tuple[SearchService, FakeEmbedder]) -> None:
+    svc, _ = parts
+    hit = svc.search(_hybrid("speaker black", top_k=1)).hits[0]  # type: ignore[arg-type]
+    expected = sum(1 / (60 + r) for r in (hit.bm25_rank, hit.dense_rank) if r is not None)
+    assert hit.final_score == pytest.approx(expected)
+
+
+def test_hybrid_with_no_lexical_match_uses_dense_only(
+    parts: tuple[SearchService, FakeEmbedder],
+) -> None:
+    svc, _ = parts
+    result = svc.search(_hybrid("qqzzx"))  # type: ignore[arg-type]
+    assert result.hits
+    assert all(h.bm25_rank is None for h in result.hits)
+    assert "BM25 found no lexical match; hybrid shows dense results only" in result.notices
+
+
+@pytest.mark.parametrize("method", ["rrf", "weighted_rrf", "convex"])
+def test_every_fusion_method_runs(make_settings: Callable[..., Settings], method: str) -> None:
+    settings = make_settings(embedding_dim=64, fusion_method=method, rrf_weight_bm25=2.0)
+    inner = FakeEmbedder(dim=64)
+    client = QdrantClient(location=":memory:")
+    write_collection(
+        client, PRODUCTS, inner.embed_documents([dense_document_text(p) for p in PRODUCTS]), 64
+    )
+    config = tokenization_config(settings)
+    tokens = [document_tokens(p, config) for p in PRODUCTS]
+    with build_search_service(
+        settings, PRODUCTS, tokens, embedder=inner, dense=QdrantDenseRetriever(client)
+    ) as svc:
+        result = svc.search(_hybrid("speaker", top_k=5))  # type: ignore[arg-type]
+    assert len(result.hits) == 5
+    if method == "convex":
+        assert all(0.0 <= h.final_score <= 1.0 for h in result.hits)
+
+
+def test_hybrid_filters_and_sku_fast_path(parts: tuple[SearchService, FakeEmbedder]) -> None:
+    svc, inner = parts
+    result = svc.search(_hybrid("speaker", in_stock=False, max_price=100, top_k=50))  # type: ignore[arg-type]
+    by_id = {p.product_id: p for p in PRODUCTS}
+    assert result.hits
+    assert all(not by_id[h.product_id].in_stock and by_id[h.product_id].price <= 100
+               for h in result.hits)  # fmt: skip
+    calls = inner.query_calls
+    sku = svc.search(_hybrid(PRODUCTS[9].sku))  # type: ignore[arg-type]
+    assert sku.match_type is MatchType.EXACT_SKU
+    assert inner.query_calls == calls
+
+
+def test_compare_runs_every_mode(parts: tuple[SearchService, FakeEmbedder]) -> None:
+    svc, _ = parts
+    columns = svc.compare("speaker black", top_k=3)
+    assert [c.mode for c in columns] == [
+        SearchMode.BM25, SearchMode.DENSE, SearchMode.HYBRID, SearchMode.HYBRID_RERANK,
+    ]  # fmt: skip
+    for column in columns[:3]:
+        assert column.result is not None
+        assert len(column.result.hits) == 3
+    assert columns[3].result is None
+    assert columns[3].unavailable is not None
+    assert "phase 6" in columns[3].unavailable
 
 
 class ClosingDense:

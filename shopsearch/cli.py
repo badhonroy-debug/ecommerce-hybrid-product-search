@@ -17,7 +17,7 @@ from shopsearch import __version__, service
 from shopsearch.config import Settings, load_settings
 from shopsearch.errors import AppError
 from shopsearch.log import configure_logging
-from shopsearch.models import RerankProvider, SearchMode, SearchResult
+from shopsearch.models import RerankProvider, SearchHit, SearchMode, SearchResult
 
 app = typer.Typer(
     name="shopsearch",
@@ -170,9 +170,14 @@ def _print_result(query: str, result: SearchResult) -> None:
         return
     table = Table("#", "sku", "title", "brand", "price", "stock", "score", title=title)
     explain = any(hit.explanation for hit in result.hits)
+    fused = result.mode in (SearchMode.HYBRID, SearchMode.HYBRID_RERANK)
     if explain:
         table.add_column("bm25 rank")
         table.add_column("dense rank")
+        if fused:
+            table.add_column("bm25 contrib")
+            table.add_column("dense contrib")
+            table.add_column("fused rank")
     for rank, hit in enumerate(result.hits, start=1):
         row = [
             str(rank),
@@ -186,12 +191,61 @@ def _print_result(query: str, result: SearchResult) -> None:
         if explain:
             row.append(str(hit.bm25_rank) if hit.bm25_rank is not None else "-")
             row.append(str(hit.dense_rank) if hit.dense_rank is not None else "-")
+            if fused and hit.explanation is not None:
+                row.append(f"{hit.explanation.bm25_rrf_contribution:.4f}")
+                row.append(f"{hit.explanation.dense_rrf_contribution:.4f}")
+                row.append(str(hit.fused_rank))
         table.add_row(*row)
     console.print(table)
-    stages = ", ".join(
+    console.print(f"[dim]{len(result.hits)} result(s) in {result.total_ms:.1f} ms "
+                  f"({_stages(result)})[/]")  # fmt: skip
+
+
+def _stages(result: SearchResult) -> str:
+    return ", ".join(
         f"{name} {ms:.1f}" for name, ms in result.stage_latency_ms.model_dump().items() if ms
     )
-    console.print(f"[dim]{len(result.hits)} result(s) in {result.total_ms:.1f} ms ({stages})[/]")
+
+
+def _compare_cell(mode: SearchMode, hit: SearchHit) -> str:
+    text = f"{escape(hit.title)}\n[dim]{hit.sku} · {hit.final_score:.3f}"
+    if mode in (SearchMode.HYBRID, SearchMode.HYBRID_RERANK):
+        b = hit.bm25_rank if hit.bm25_rank is not None else "-"
+        d = hit.dense_rank if hit.dense_rank is not None else "-"
+        text += f" · bm25 #{b} / dense #{d}"
+    return text + "[/]"
+
+
+@app.command()
+def compare(
+    query: Annotated[str, typer.Argument(help="Query to run in every mode.")],
+    top_k: Annotated[int, typer.Option("--top-k", min=1, max=20, help="Rows per mode.")] = 5,
+) -> None:
+    """Show bm25, dense, hybrid and hybrid_rerank results side by side (demo command)."""
+    with service.open_search_service(_settings()) as search_service:
+        columns = search_service.compare(query, top_k=top_k)
+    table = Table("#", *(c.mode.value for c in columns), title=escape(query), show_lines=True)
+    for rank in range(top_k):
+        cells = []
+        for column in columns:
+            if column.result is None:
+                cells.append(f"[dim]{escape(column.unavailable or '')}[/]" if rank == 0 else "")
+            elif rank < len(column.result.hits):
+                cells.append(_compare_cell(column.mode, column.result.hits[rank]))
+            else:
+                cells.append("[dim]-[/]" if rank or column.result.hits else "[dim]no results[/]")
+        table.add_row(str(rank + 1), *cells)
+    console.print(table)
+    for column in columns:
+        if column.result is None:
+            continue
+        notes = [*column.result.corrections, *column.result.notices]
+        note = f" · {escape('; '.join(notes))}" if notes else ""
+        console.print(
+            f"[dim]{column.mode.value}: {column.result.total_ms:.1f} ms "
+            f"({_stages(column.result)}){note}[/]",
+            highlight=False,
+        )
 
 
 golden_app = typer.Typer(help="Golden query set tools.", no_args_is_help=True)
