@@ -54,6 +54,7 @@ shopsearch/
     run_eval.py          # compare modes/configs, per-query-type breakdown
   cli.py
   api.py
+  web/index.html         # demo page served at /ui (phase 8); talks to the API only
 data/                    # catalog.jsonl, golden_queries.jsonl (generated, committed)
 indexes/                 # qdrant local folder + bm25 corpus (gitignored)
 tests/unit/, tests/integration/, tests/fakes.py
@@ -251,6 +252,17 @@ Friendly errors: index missing (suggest `shopsearch index`), index/model mismatc
   GET /products/{product_id}, GET /health (indexes loaded, models loaded), GET /stats.
 - Models and indexes loaded once in lifespan; consistent error schema
   {error, code, request_id}; no stack traces to clients.
+- Demo page (added 2026-11-20 for a team showcase; docs/DECISIONS.md D-020): GET /ui serves
+  one static HTML file (plain JavaScript, no build step, no new dependencies) that calls the
+  API only:
+  - search box, mode and reranker selectors, all filters (brand, category, price range,
+    in-stock, min rating), top-k;
+  - compare view: bm25, dense, hybrid, hybrid_rerank top-5 in four columns, with rank
+    changes highlighted;
+  - explain toggle: rank in each list, RRF contribution per list, rerank score, rank change;
+  - corrections, notices and per-stage latency, as the CLI shows them;
+  - a read-only results tab showing the per-query-type table from docs/EVALUATION.md.
+  The page never calls service.py or models directly, and shows API errors from the error schema.
 
 ## 16. Tests (default `pytest`: no network, no model downloads)
 - Unit: tokenizer (SKUs, model numbers, units, stopwords with digits), query analyzer
@@ -293,5 +305,5 @@ Friendly errors: index missing (suggest `shopsearch index`), index/model mismatc
 5. Fusion (all methods) + `--mode hybrid` + `--explain` + `compare`.
 6. Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`.
 7. Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md.
-8. FastAPI layer.
+8. FastAPI layer + demo page at /ui (§15).
 9. (Optional) Framework parity with LangChain and LlamaIndex.

@@ -142,6 +142,20 @@ A test keeps `.env.example` and `Settings` in sync.
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
 
+## D-020 Scope change: demo page at /ui in phase 8 (2026-11-20)
+**Context.** You want to show the project to the team. SPEC.md had no frontend; the
+side-by-side story (bm25 vs dense vs hybrid vs reranked) only exists once phase 6 is done.
+**Decision (option A).** Phase 8 also delivers a demo page: one static `shopsearch/web/index.html`
+served by FastAPI at `GET /ui`. It uses plain JavaScript, no Node/build step and no new Python
+dependencies, and talks to the API only (UI → API → service; layering unchanged). Features:
+search + all filters, a four-column compare view with rank changes, an explain toggle, notices,
+corrections and latency, and a read-only tab with the phase 7 per-query-type results. Phase order
+is unchanged (evaluation in phase 7 comes first, so the demo can show measured numbers).
+Rejected: option B (API/UI before evaluation: earlier demo but no numbers); a Streamlit or React
+app (new heavy dependencies and a build step for a POC demo).
+**Consequences.** SPEC §2, §15 and §18 updated. Phase 8 tests will also cover `/ui` (served,
+reachable offline, no external assets) and the API calls the page relies on.
+
 ## D-019 Phase 4: dense retrieval (fastembed + local Qdrant) (2026-11-20)
 Verified in the installed versions (fastembed 0.9.1, qdrant-client 1.20.0) before coding:
 - `TextEmbedding.__init__` **downloads the model even with `lazy_load=True`** (that flag only delays

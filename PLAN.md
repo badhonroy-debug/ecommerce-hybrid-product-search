@@ -188,7 +188,8 @@ query either way, and eval results are disk-cached). `rerank-v5.0-fast` is the a
 | `shopsearch/evaluation/metrics.py` | hit@k, MRR@k, NDCG@k (graded), recall@k, latency percentiles |
 | `shopsearch/evaluation/run_eval.py` | modes/ablations runner, per-type breakdown, markdown writer |
 | `shopsearch/cli.py` | Typer app: generate, index, search, compare, eval, stats; exit codes 0/1/2 |
-| `shopsearch/api.py` | FastAPI app, lifespan loading, error schema with request_id |
+| `shopsearch/api.py` | FastAPI app, lifespan loading, error schema with request_id, serves `/ui` |
+| `shopsearch/web/index.html` | demo page (phase 8, D-020): search, compare, explain, results tab |
 | `shopsearch/parity/` | (optional, phase 9) LangChain / LlamaIndex equivalents |
 | `tests/conftest.py` | autouse network-block fixture, settings fixture with tmp paths, small catalog fixture |
 | `tests/fakes.py` | FakeEmbedder (deterministic hashed vectors), FakeReranker (call counting, failure modes), fake Cohere client |
@@ -275,9 +276,14 @@ Every phase ends with: `make lint test` (real output shown), PROGRESS.md updated
 - Verify: `uv run shopsearch eval --split test --compare` real output, EVALUATION.md committed;
   honest explanation wherever hybrid/rerank doesn't win.
 
-### Phase 8 — FastAPI
+### Phase 8 — FastAPI + demo page (`/ui`, D-020)
 - Tasks: lifespan loads indexes/models once; `/search`, `/products/{id}`, `/health`, `/stats`;
-  error schema `{error, code, request_id}`; no stack traces.
+  error schema `{error, code, request_id}`; no stack traces. Demo page `shopsearch/web/index.html`
+  served at `/ui`: search + filters, 4-column compare (bm25/dense/hybrid/hybrid_rerank) with
+  rank changes, explain toggle, notices/corrections/latency, read-only results tab (phase 7
+  table). Plain JS, no build step, no new dependencies, API-only.
+- UI tests: `/ui` served with the right content type; the page references no external URLs
+  (works offline); every API call the page makes is covered by API tests.
 - Tests (TestClient + fakes): param validation → 422 in our schema, unknown product → 404, filters
   respected, health reflects load state, internal error hides traceback, request_id echoed.
 - Verify: `uv run uvicorn shopsearch.api:app` + a real request, shown.

@@ -10,7 +10,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [ ] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
 - [ ] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
 - [ ] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
-- [ ] Phase 8 — FastAPI layer
+- [ ] Phase 8 — FastAPI layer + demo page at `/ui` (scope added 2026-11-20, D-020)
 - [ ] Phase 9 — (Optional) Framework parity: LangChain, LlamaIndex
 
 ## Phase 1 — done (2026-11-20)
