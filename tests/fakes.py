@@ -4,13 +4,44 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from collections.abc import Sequence
 
 import numpy as np
 
 from shopsearch.interfaces import Vector
+from shopsearch.models import Product
 
 _WORD = re.compile(r"\w+")
+
+
+class FakeReranker:
+    """Scores = number of query words in the product title (+ tiny title-length tiebreak).
+
+    ``fail`` raises on every call; ``delay_s`` sleeps first (to exercise the time limit).
+    """
+
+    def __init__(
+        self, name: str = "local", *, fail: Exception | None = None, delay_s: float = 0.0
+    ) -> None:
+        self.name = name
+        self.fail = fail
+        self.delay_s = delay_s
+        self.calls = 0
+        self.seen: list[list[str]] = []
+
+    def rerank(self, query: str, products: Sequence[Product]) -> list[float]:
+        self.calls += 1
+        self.seen.append([p.product_id for p in products])
+        if self.delay_s:
+            time.sleep(self.delay_s)
+        if self.fail is not None:
+            raise self.fail
+        words = set(_WORD.findall(query.lower()))
+        return [
+            len(words & set(_WORD.findall(p.title.lower()))) - len(p.title) / 10_000
+            for p in products
+        ]
 
 
 class FakeEmbedder:

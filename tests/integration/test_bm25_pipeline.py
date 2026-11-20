@@ -88,9 +88,10 @@ def test_compare_command(env: Path) -> None:
     assert result.exit_code == 0, result.output
     for mode in ("bm25", "dense", "hybrid", "hybrid_rerank"):
         assert mode in result.output
-    assert "arrives in phase 6" in result.output
     assert "bm25 #" in result.output  # hybrid cells show where each hit came from
-    assert result.output.count(" ms (") == 3  # one latency line per available mode
+    assert "fused #" in result.output  # reranked cells show their pre-rerank position
+    assert result.output.count(" ms (") == 4  # one latency line per mode (all available now)
+    assert "rerank " in result.output
 
 
 def test_catalog_change_requires_rebuild(env: Path) -> None:

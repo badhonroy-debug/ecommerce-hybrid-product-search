@@ -178,6 +178,9 @@ def _print_result(query: str, result: SearchResult) -> None:
             table.add_column("bm25 contrib")
             table.add_column("dense contrib")
             table.add_column("fused rank")
+        if result.reranked:
+            table.add_column("rerank score")
+            table.add_column("rank change")
     for rank, hit in enumerate(result.hits, start=1):
         row = [
             str(rank),
@@ -195,10 +198,22 @@ def _print_result(query: str, result: SearchResult) -> None:
                 row.append(f"{hit.explanation.bm25_rrf_contribution:.4f}")
                 row.append(f"{hit.explanation.dense_rrf_contribution:.4f}")
                 row.append(str(hit.fused_rank))
+            if result.reranked and hit.explanation is not None:
+                score = hit.explanation.rerank_score
+                change = hit.explanation.rank_change
+                row.append(f"{score:.3f}" if score is not None else "-")
+                row.append(f"{change:+d}" if change is not None else "-")
         table.add_row(*row)
     console.print(table)
+    rerank_note = ""
+    if result.mode is SearchMode.HYBRID_RERANK:
+        rerank_note = (
+            f" · reranked by {result.reranker}"
+            if result.reranked
+            else f" · not reranked ({result.rerank_skipped_reason})"
+        )
     console.print(f"[dim]{len(result.hits)} result(s) in {result.total_ms:.1f} ms "
-                  f"({_stages(result)})[/]")  # fmt: skip
+                  f"({_stages(result)}){escape(rerank_note)}[/]")  # fmt: skip
 
 
 def _stages(result: SearchResult) -> str:
@@ -209,10 +224,12 @@ def _stages(result: SearchResult) -> str:
 
 def _compare_cell(mode: SearchMode, hit: SearchHit) -> str:
     text = f"{escape(hit.title)}\n[dim]{hit.sku} · {hit.final_score:.3f}"
-    if mode in (SearchMode.HYBRID, SearchMode.HYBRID_RERANK):
+    if mode is SearchMode.HYBRID:
         b = hit.bm25_rank if hit.bm25_rank is not None else "-"
         d = hit.dense_rank if hit.dense_rank is not None else "-"
         text += f" · bm25 #{b} / dense #{d}"
+    if mode is SearchMode.HYBRID_RERANK and hit.fused_rank is not None:
+        text += f" · fused #{hit.fused_rank}"
     return text + "[/]"
 
 

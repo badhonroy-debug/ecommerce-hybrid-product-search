@@ -6,7 +6,7 @@ never construct a real model.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from qdrant_client import QdrantClient
 
@@ -20,11 +20,17 @@ from shopsearch.indexing import (
     load_bm25_tokens,
     qdrant_path,
 )
-from shopsearch.interfaces import DenseRetriever, Embedder
-from shopsearch.models import Product
+from shopsearch.interfaces import DenseRetriever, Embedder, Reranker
+from shopsearch.models import Product, RerankProvider
 from shopsearch.retrieval.bm25_retriever import BM25Retriever
 from shopsearch.retrieval.dense_retriever import QdrantDenseRetriever
 from shopsearch.retrieval.embedder import CachedEmbedder, FastEmbedEmbedder
+from shopsearch.retrieval.rerankers import (
+    CohereCache,
+    CohereReranker,
+    LocalCrossEncoderReranker,
+    NoopReranker,
+)
 from shopsearch.service import SearchService
 from shopsearch.text.query_analyzer import QueryAnalyzer
 
@@ -40,6 +46,41 @@ def build_embedder(settings: Settings) -> Embedder:
         query_prefix=settings.embed_query_prefix,
         batch_size=settings.embed_batch_size,
     )
+
+
+def build_local_reranker(settings: Settings) -> Reranker:
+    """fastembed cross-encoder (loaded on first use)."""
+    return LocalCrossEncoderReranker(
+        settings.local_rerank_model,
+        cache_dir=settings.fastembed_cache_path,
+        max_doc_tokens=settings.rerank_max_doc_tokens,
+    )
+
+
+def build_cohere_reranker(settings: Settings, *, doc_format: str | None = None) -> Reranker | None:
+    """None when COHERE_API_KEY is not set (the service then raises COHERE_KEY_MISSING)."""
+    key = settings.cohere_api_key.get_secret_value() if settings.cohere_api_key else ""
+    if not key:
+        return None
+    return CohereReranker(
+        key,
+        model=settings.cohere_rerank_model,
+        doc_format=doc_format or settings.cohere_doc_format,
+        timeout_s=settings.rerank_timeout_s,
+        max_doc_tokens=settings.rerank_max_doc_tokens,
+        cache=CohereCache(settings.cohere_cache_path),
+    )
+
+
+def build_rerankers(settings: Settings) -> dict[RerankProvider, Reranker]:
+    rerankers: dict[RerankProvider, Reranker] = {
+        RerankProvider.LOCAL: build_local_reranker(settings),
+        RerankProvider.NONE: NoopReranker(),
+    }
+    cohere = build_cohere_reranker(settings)
+    if cohere is not None:
+        rerankers[RerankProvider.COHERE] = cohere
+    return rerankers
 
 
 def open_qdrant(settings: Settings) -> QdrantClient:
@@ -79,11 +120,14 @@ def build_search_service(
     *,
     embedder: Embedder | None = None,
     dense: DenseRetriever | None = None,
+    rerankers: Mapping[RerankProvider, Reranker] | None = None,
 ) -> SearchService:
     """Wire a service from in-memory parts (used by tests and evaluation ablations)."""
     lexical = build_bm25_retriever(settings, products, doc_tokens)
     analyzer = build_query_analyzer(settings, products, lexical.vocabulary)
-    return SearchService(settings, products, analyzer, lexical, embedder=embedder, dense=dense)
+    return SearchService(
+        settings, products, analyzer, lexical, embedder=embedder, dense=dense, rerankers=rerankers
+    )
 
 
 def run_index(settings: Settings, *, rebuild: bool = False) -> IndexReport:
@@ -119,4 +163,5 @@ def create_search_service(settings: Settings) -> SearchService:
         tokens,
         embedder=CachedEmbedder(build_embedder(settings), size=QUERY_CACHE_SIZE),
         dense=QdrantDenseRetriever(client),
+        rerankers=build_rerankers(settings),
     )

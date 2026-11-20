@@ -72,6 +72,34 @@ def test_installed_fastembed_adds_no_query_prefix(real_settings: Settings) -> No
     assert np.allclose(via_query, via_embed)
 
 
+def test_local_cross_encoder_ranks_the_obvious_match_first(real_settings: Settings) -> None:
+    from shopsearch.factory import build_local_reranker
+    from shopsearch.models import Product
+    from shopsearch.retrieval.rerankers import LocalCrossEncoderReranker
+
+    reranker = build_local_reranker(real_settings)
+    assert isinstance(reranker, LocalCrossEncoderReranker)  # not the test fake
+
+    def product(pid: str, title: str, subcategory: str, description: str) -> Product:
+        return Product(
+            product_id=pid, sku=f"THM-HOM-{10000 + int(pid[1:])}", title=title, brand="Thermora",
+            category="home & kitchen", subcategory=subcategory, price=20.0, currency="USD",
+            rating=4.5, review_count=1, in_stock=True, attributes={}, description=description,
+        )  # fmt: skip
+
+    mug = product(
+        "P1",
+        "Thermora Air 6 Insulated Travel Mug",
+        "travel mugs",
+        "Double-wall vacuum walls keep coffee hot through a long morning commute.",
+    )
+    blender = product("P2", "Thermora Neo 2 Blender", "blenders", "Crushes ice for smoothies.")
+    kettle = product("P3", "Thermora Pro 3S Electric Kettle", "kettles", "Boils water fast.")
+    scores = reranker.rerank("something to keep coffee hot all morning", [blender, kettle, mug])
+    assert len(scores) == 3
+    assert max(range(3), key=lambda i: scores[i]) == 2  # the mug
+
+
 def test_prefix_changes_the_query_vector(
     real_settings: Settings, embedder: FastEmbedEmbedder
 ) -> None:

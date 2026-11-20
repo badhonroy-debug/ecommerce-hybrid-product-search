@@ -8,7 +8,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [x] Phase 3 — Tokenizer + query analyzer + BM25 retriever + `index` / `search --mode bm25`
 - [x] Phase 4 — Dense retriever (fastembed + Qdrant local) + `--mode dense`
 - [x] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
-- [ ] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
+- [x] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
 - [ ] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
 - [ ] Phase 8 — FastAPI layer + demo page at `/ui` (scope added 2026-11-20, D-020)
 - [ ] Phase 9 — (Optional) Framework parity: LangChain, LlamaIndex
@@ -54,6 +54,9 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - `make lint test`: clean; 148 passed. `golden check`: 1 error, 4 warnings, 17 info (exit 1).
 
 ## Deviations
+- Phase 6: Cohere cache key = (model, doc format, query, exact document texts) instead of
+  (query, filters, candidate ids) (D-022); new setting COHERE_CACHE_PATH; new SearchResult.reranker
+  field; a missing Cohere key is a user error, not a silent fallback.
 - Phase 4: payload indexes are created but have no effect in local Qdrant (D-019); dense mode
   embeds the query without fuzzy brand corrections; index manifest is now v2 (per-part).
 - Phase 3: SKU added to BM25 document text (D-018; consistent with SPEC §6's SKU token rule);
@@ -126,7 +129,29 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   filter, the explain columns, and compare.
 - `make lint test`: ruff + format + mypy strict clean; 297 passed.
 
+## Phase 6 — done (2026-11-20)
+- `retrieval/rerankers.py` (rerank text/YAML formats, Noop, LocalCrossEncoderReranker with lazy
+  model, CohereReranker with retries/backoff/disk cache), `SearchService` hybrid_rerank (top
+  RERANK_CANDIDATES only, worker-thread time limit, fallback to fused order with reason + notice,
+  rerank score / rank change in Explanation), `factory.build_rerankers`, CLI explain columns
+  "rerank score / rank change", footer "reranked by …", compare column live. New setting
+  `COHERE_CACHE_PATH`; `SearchResult.reranker`.
+- Real runs: `make test-model` 6 passed (MiniLM downloaded into the configured cache);
+  `make test-live` 1 passed (one real Cohere call; mug ranked first; repeat served from cache;
+  budget 1/20). Acceptance criterion 1 `compare` now shows all four columns. Coffee query:
+  rerankers can't fix it because no insulated mug reaches the top-25 candidates (D-022).
+- Tests: 331 default (+34) + 6 model + 1 live. Formats/truncation, Noop order, local lazy load
+  and error wrapping, Cohere result mapping, 429→429→success with backoff, 5xx exhausted, timeout
+  retried, 401 not retried, retryability table, in-memory + on-disk cache, cache-key parts, YAML
+  docs, factory with/without key; service: only the top-N sent, reorder + explain, tail keeps
+  fused order, none provider, per-request override, exception / timeout / load-failure / Cohere
+  timeouts → fused order, Cohere 429 then success, missing key → exit-1 error, SKU never
+  reranks, filters respected.
+- `make lint test`: ruff + format + mypy strict clean; 331 passed.
+
 ## Open issues
+- Local reranking costs ≈ 0.55-1.1 s per query for 25 candidates on this CPU (D-022); evaluate the
+  quality/latency trade-off with the RERANK_CANDIDATES ablation in phase 7.
 - Known BM25 artifact: the brand code `OAK` collides with the material "oak" because SKUs are
   indexed (D-018). Mild; measurable in phase 7.
 - `stats` command deferred to the API phase (D-018).

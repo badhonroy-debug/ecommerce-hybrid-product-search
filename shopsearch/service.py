@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,9 +28,22 @@ from shopsearch.data.golden import (
 )
 from shopsearch.data.golden_check import GoldenCheckReport, check_golden
 from shopsearch.data.loader import load_catalog, write_jsonl
-from shopsearch.errors import InvalidFilterError, InvalidTopKError, ModeNotAvailableError
+from shopsearch.errors import (
+    AppError,
+    CohereKeyMissingError,
+    InvalidFilterError,
+    InvalidTopKError,
+    ModeNotAvailableError,
+    RerankerError,
+)
 from shopsearch.indexing import IndexReport
-from shopsearch.interfaces import Candidate, DenseRetriever, Embedder, LexicalRetriever
+from shopsearch.interfaces import (
+    Candidate,
+    DenseRetriever,
+    Embedder,
+    LexicalRetriever,
+    Reranker,
+)
 from shopsearch.models import (
     Explanation,
     MatchType,
@@ -45,21 +60,24 @@ from shopsearch.retrieval.filters import product_matches, validate_filters
 from shopsearch.retrieval.fusion import FusedCandidate, fuse
 from shopsearch.text.query_analyzer import QueryAnalyzer
 
-# Modes this build can serve; the others arrive in later phases (SPEC §18).
-AVAILABLE_MODES: dict[SearchMode, str | None] = {
-    SearchMode.BM25: None,
-    SearchMode.DENSE: None,
-    SearchMode.HYBRID: None,
-    SearchMode.HYBRID_RERANK: "phase 6",
-}
+# Every mode is available from phase 6 on (SPEC §12).
 COMPARE_MODES = (SearchMode.BM25, SearchMode.DENSE, SearchMode.HYBRID, SearchMode.HYBRID_RERANK)
+_NEEDS_DENSE = (SearchMode.DENSE, SearchMode.HYBRID, SearchMode.HYBRID_RERANK)
+_FUSED = (SearchMode.HYBRID, SearchMode.HYBRID_RERANK)
 
 
 @dataclass(frozen=True)
 class CompareColumn:
     mode: SearchMode
     result: SearchResult | None
-    unavailable: str | None  # why this mode could not run (e.g. arrives in a later phase)
+    unavailable: str | None  # why this mode could not run
+
+
+@dataclass(frozen=True)
+class _RerankOutcome:
+    hits: list[SearchHit]
+    reranked: bool
+    reason: str | None
 
 
 def _ms(start: float) -> float:
@@ -76,6 +94,7 @@ class SearchService:
         *,
         embedder: Embedder | None = None,
         dense: DenseRetriever | None = None,
+        rerankers: Mapping[RerankProvider, Reranker] | None = None,
     ) -> None:
         self.settings = settings
         self.products = list(products)
@@ -87,10 +106,15 @@ class SearchService:
         self._lexical = lexical
         self._embedder = embedder
         self._dense = dense
+        self._rerankers: dict[RerankProvider, Reranker] = dict(rerankers or {})
+        self._executor: ThreadPoolExecutor | None = None
 
     # -- lifecycle (the local Qdrant client holds a file lock)
     def close(self) -> None:
-        for component in (self._dense, self._embedder, self._lexical):
+        if self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor = None
+        for component in (self._dense, self._embedder, self._lexical, *self._rerankers.values()):
             close = getattr(component, "close", None)
             if callable(close):
                 close()
@@ -104,6 +128,7 @@ class SearchService:
     def product(self, product_id: str) -> Product | None:
         return self._by_id.get(product_id)
 
+    # -- hits
     def _hit(
         self,
         product: Product,
@@ -128,8 +153,16 @@ class SearchService:
             ),
         )
 
-    def _fused_hit(self, fc: FusedCandidate, explain: bool) -> SearchHit:
+    def _fused_hit(
+        self,
+        fc: FusedCandidate,
+        explain: bool,
+        *,
+        rerank_score: float | None = None,
+        rerank_rank: int | None = None,
+    ) -> SearchHit:
         product = self._by_id[fc.product_id]
+        reranked = rerank_score is not None
         return SearchHit(
             product_id=product.product_id,
             sku=product.sku,
@@ -137,10 +170,11 @@ class SearchService:
             brand=product.brand,
             price=product.price,
             in_stock=product.in_stock,
-            final_score=fc.score,
+            final_score=rerank_score if reranked else fc.score,
             bm25_rank=fc.bm25_rank,
             dense_rank=fc.dense_rank,
             fused_rank=fc.rank,
+            rerank_score=rerank_score,
             explanation=(
                 Explanation(
                     bm25_rank=fc.bm25_rank,
@@ -148,25 +182,33 @@ class SearchService:
                     bm25_rrf_contribution=fc.bm25_contribution,
                     dense_rrf_contribution=fc.dense_contribution,
                     fused_rank=fc.rank,
+                    rerank_score=rerank_score,
+                    rerank_rank=rerank_rank,
+                    rank_change=(fc.rank - rerank_rank) if rerank_rank is not None else None,
                 )
                 if explain
                 else None
             ),
         )
 
+    # -- mode / reranker resolution
     def _check_mode(self, mode: SearchMode) -> None:
-        phase = AVAILABLE_MODES[mode]
-        if phase is not None:
-            raise ModeNotAvailableError(
-                f"Mode {mode.value!r} is not implemented yet (arrives in {phase}).",
-                hint="use --mode bm25, dense or hybrid",
-            )
-        needs_dense = mode in (SearchMode.DENSE, SearchMode.HYBRID)
-        if needs_dense and (self._embedder is None or self._dense is None):
+        if mode in _NEEDS_DENSE and (self._embedder is None or self._dense is None):
             raise ModeNotAvailableError(
                 f"Mode {mode.value!r} needs an embedder and a dense index, and none were loaded.",
                 hint="run `uv run shopsearch index`",
             )
+
+    def _provider(self, request: SearchRequest) -> RerankProvider:
+        provider = request.reranker or RerankProvider(self.settings.rerank_provider)
+        if provider not in self._rerankers:
+            if provider is RerankProvider.COHERE:
+                raise CohereKeyMissingError(
+                    "The Cohere reranker needs COHERE_API_KEY, which is not set.",
+                    hint="add COHERE_API_KEY to .env, or use --reranker local / none",
+                )
+            raise ModeNotAvailableError(f"Reranker {provider.value!r} is not loaded.")
+        return provider
 
     def compare(self, query: str, *, top_k: int = 5) -> list[CompareColumn]:
         """Run every mode on the same query (the `compare` demo command)."""
@@ -175,13 +217,64 @@ class SearchService:
             try:
                 result = self.search(SearchRequest(query=query, mode=mode, top_k=top_k))
                 columns.append(CompareColumn(mode, result, None))
-            except ModeNotAvailableError as exc:
+            except (ModeNotAvailableError, CohereKeyMissingError) as exc:
                 columns.append(CompareColumn(mode, None, exc.message))
         return columns
 
+    # -- reranking with a time limit and graceful fallback
+    def _run_with_timeout(
+        self, reranker: Reranker, query: str, products: list[Product]
+    ) -> list[float]:
+        load = getattr(reranker, "load", None)
+        if callable(load):
+            load()  # model download/load is outside the per-query time limit
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="rerank")
+        future = self._executor.submit(reranker.rerank, query, products)
+        scores = future.result(timeout=self.settings.rerank_timeout_s)
+        if len(scores) != len(products):
+            raise RerankerError(
+                f"reranker returned {len(scores)} scores for {len(products)} documents"
+            )
+        return scores
+
+    def _rerank(
+        self, provider: RerankProvider, query: str, fused: list[FusedCandidate], top_k: int,
+        explain: bool,
+    ) -> _RerankOutcome:  # fmt: skip
+        fallback = [self._fused_hit(fc, explain) for fc in fused[:top_k]]
+        if provider is RerankProvider.NONE:
+            return _RerankOutcome(fallback, False, "RERANK_PROVIDER=none: fused order kept")
+        if not fused:
+            return _RerankOutcome([], False, "nothing to rerank")
+        reranker = self._rerankers[provider]
+        head = fused[: self.settings.rerank_candidates]
+        try:
+            scores = self._run_with_timeout(
+                reranker, query, [self._by_id[fc.product_id] for fc in head]
+            )
+        except FutureTimeout:
+            reason = (
+                f"{provider.value} reranker timed out after {self.settings.rerank_timeout_s:g}s"
+            )
+            return _RerankOutcome(fallback, False, reason)
+        except Exception as exc:  # any reranker failure: keep the fused order (SPEC §10)
+            message = exc.message if isinstance(exc, AppError) else f"{type(exc).__name__}: {exc}"
+            return _RerankOutcome(fallback, False, f"{provider.value} reranker failed: {message}")
+        order = sorted(range(len(head)), key=lambda i: (-scores[i], head[i].rank))
+        hits = [
+            self._fused_hit(head[i], explain, rerank_score=scores[i], rerank_rank=new_rank)
+            for new_rank, i in enumerate(order, start=1)
+        ]
+        hits += [self._fused_hit(fc, explain) for fc in fused[len(head) :]]  # beyond the head
+        return _RerankOutcome(hits[:top_k], True, None)
+
+    # -- search
     def search(self, request: SearchRequest) -> SearchResult:
         started = time.perf_counter()
-        self._check_mode(request.mode)
+        mode = request.mode
+        self._check_mode(mode)
+        provider = self._provider(request) if mode is SearchMode.HYBRID_RERANK else None
         top_k = request.top_k or self.settings.top_k
         if top_k > self.settings.max_top_k:
             raise InvalidTopKError(
@@ -191,8 +284,8 @@ class SearchService:
         analysis = self._analyzer.analyze(request.query)
         filters = validate_filters(request.filters, self._brands, self._categories)
         notices: list[str] = []
-        if request.reranker is not None and request.mode is not SearchMode.HYBRID_RERANK:
-            notices.append(f"--reranker is ignored in {request.mode.value} mode")
+        if request.reranker is not None and mode is not SearchMode.HYBRID_RERANK:
+            notices.append(f"--reranker is ignored in {mode.value} mode")
         latency = {"analyze": _ms(started)}
 
         # Exact-SKU fast path: no retrieval, no embedding, no rerank.
@@ -206,7 +299,7 @@ class SearchService:
                     notices.append(f"SKU {analysis.sku} exists but is excluded by your filters")
                 return SearchResult(
                     hits=sku_hits,
-                    mode=request.mode,
+                    mode=mode,
                     match_type=MatchType.EXACT_SKU,
                     notices=notices,
                     stage_latency_ms=StageLatency(**latency),
@@ -216,18 +309,19 @@ class SearchService:
 
         limit = self.settings.candidates_per_retriever
         hits: list[SearchHit] = []
+        reranked = False
+        skipped_reason: str | None = None
         if not analysis.bm25_tokens:
             # nothing searchable: an embedding of "the and of" would return arbitrary products
             notices.append("query has no searchable terms (only stopwords)")
         else:
-            mode = request.mode
             lexical: list[Candidate] = []
             semantic: list[Candidate] = []
-            if mode in (SearchMode.BM25, SearchMode.HYBRID):
+            if mode is not SearchMode.DENSE:
                 stage = time.perf_counter()
                 lexical = self._lexical.retrieve(analysis.bm25_tokens, filters, limit)
                 latency["bm25"] = _ms(stage)
-            if mode in (SearchMode.DENSE, SearchMode.HYBRID):
+            if mode is not SearchMode.BM25:
                 embedder, dense = self._embedder, self._dense
                 if embedder is None or dense is None:  # pragma: no cover - _check_mode guards
                     raise ModeNotAvailableError("dense components missing")
@@ -250,7 +344,7 @@ class SearchService:
                               explain=request.explain)
                     for c in semantic[:top_k]
                 ]  # fmt: skip
-            else:  # HYBRID
+            else:  # HYBRID / HYBRID_RERANK
                 stage = time.perf_counter()
                 fused = fuse(
                     self.settings.fusion_method,
@@ -262,19 +356,32 @@ class SearchService:
                     alpha=self.settings.convex_alpha,
                 )
                 latency["fusion"] = _ms(stage)
-                hits = [self._fused_hit(fc, request.explain) for fc in fused[:top_k]]
                 if not lexical and semantic:
-                    notices.append("BM25 found no lexical match; hybrid shows dense results only")
+                    notices.append("BM25 found no lexical match; fused list is dense results only")
                 if lexical and not semantic:
-                    notices.append("dense search returned nothing; hybrid shows BM25 results only")
+                    notices.append("dense search returned nothing; fused list is BM25 results only")
+                if provider is None:
+                    hits = [self._fused_hit(fc, request.explain) for fc in fused[:top_k]]
+                else:
+                    stage = time.perf_counter()
+                    outcome = self._rerank(
+                        provider, analysis.cleaned, fused, top_k, request.explain
+                    )
+                    latency["rerank"] = _ms(stage)
+                    hits, reranked, skipped_reason = outcome.hits, outcome.reranked, outcome.reason
+                    if not reranked and provider is not RerankProvider.NONE and fused:
+                        notices.append(f"showing fused order: {skipped_reason}")
         if not hits:
             notices.append("no matching products")
         return SearchResult(
             hits=hits,
-            mode=request.mode,
+            mode=mode,
             match_type=MatchType.SEARCH,
             corrections=analysis.corrections,
             notices=notices,
+            reranked=reranked,
+            reranker=provider.value if provider is not None else None,
+            rerank_skipped_reason=skipped_reason,
             stage_latency_ms=StageLatency(**latency),
             total_ms=_ms(started),
         )

@@ -142,6 +142,52 @@ A test keeps `.env.example` and `Settings` in sync.
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
 
+## D-022 Phase 6: rerankers, hybrid_rerank, graceful fallback (2026-11-20)
+Verified in the installed versions before coding: fastembed's `TextCrossEncoder.__init__`
+downloads the model even with `lazy_load` (same as TextEmbedding). Cohere (7.3.2) errors are
+`ApiError` subclasses with `status_code` (429 → `TooManyRequestsError`); timeouts and connection
+problems surface as `httpx.TransportError`.
+- **Local** (`Xenova/ms-marco-MiniLM-L-6-v2`): built on first use, so bm25/dense/hybrid runs and
+  default tests never download it. Plain-text docs (SPEC §10 format), truncated to
+  RERANK_MAX_DOC_TOKENS whitespace tokens. Scores are raw logits (often negative), so the
+  zero-result threshold must be tuned per reranker (D-007).
+- **Cohere** (`rerank-v5.0-pro`): `ClientV2.rerank(model, query, documents, top_n,
+  max_tokens_per_doc, request_options={max_retries: 0})`. Our own retries: up to 3, exponential
+  backoff 0.5 s × 2^n with up to 25% jitter, on 429 / 5xx / transport errors only (401/400 fail
+  immediately). The client is built lazily, and `api_calls` counts every real HTTP attempt.
+  Doc format is COHERE_DOC_FORMAT (text = SPEC §10 text; yaml = product fields as YAML; D-004).
+- **Cohere cache:** JSONL at the new setting `COHERE_CACHE_PATH` (default
+  `./.cache/cohere_rerank.jsonl`, gitignored), loaded once and appended to. **Key = sha256(model,
+  doc format, query, exact document texts)**. Deviation from SPEC §10's "(query, filters,
+  candidate ids)": given the same documents Cohere's answer cannot depend on the filters, so the
+  exact texts are the more precise key (they also invalidate the cache if the product text changes).
+- **Time limit and fallback (service):** the reranker runs in a worker thread with
+  RERANK_TIMEOUT_S. `load()` (model download/load) runs *before* the time limit, so a first-time
+  download doesn't count as a timeout. Any exception or timeout keeps the fused order:
+  `reranked=false`, `rerank_skipped_reason` set, and a "showing fused order: …" notice. Search
+  never fails because of the reranker. A missing COHERE_API_KEY with `--reranker cohere` is a
+  **user error** (COHERE_KEY_MISSING, exit 1) raised before searching: it's a configuration
+  problem, not a runtime failure.
+- Only the top RERANK_CANDIDATES fused results are reranked; hits beyond that keep their fused
+  order with `rerank_score = null`. `final_score` is the rerank score for reranked hits. Explanation
+  carries `rerank_score`, `rerank_rank` and `rank_change = fused_rank - rerank_rank`.
+  RERANK_PROVIDER=none keeps the fused order (reason "RERANK_PROVIDER=none: fused order kept", no
+  warning notice). `SearchResult` gained a `reranker` field (which provider produced the order).
+- Tests never construct the real cross-encoder: the autouse fixture also replaces
+  `factory.build_local_reranker`. Live Cohere tests have a hard budget of 20 calls in
+  `.live_budget.json` (gitignored) and refuse to run past it.
+- **Observed (hand-run, not evaluation):** on "comfortable mouse for long work days" the local
+  reranker promotes the silent ergonomic WX-120 from fused #3 to #1. On "something to keep coffee
+  hot all morning" **neither reranker can help**: local and Cohere agree on coffee makers, because
+  no insulated travel mug is in the hybrid top-25 (BM25: none in its top 50; dense: ranks 35-47).
+  That's a candidate-generation/recall limit, which phase 7's Recall@50 and RERANK_CANDIDATES
+  ablation will quantify.
+- **Latency (this CPU):** local reranking of 25 candidates ≈ 0.55-1.1 s warm (model inference;
+  the worker thread adds nothing measurable), plus ≈ 1 s model load in a fresh process. Cohere:
+  ≈ 1.2 s per uncached call, ≈ 0 when cached. Reranking dominates hybrid_rerank latency.
+- Cohere usage so far: 2 real calls (1 live test, 1 CLI check); budget file shows 1/20 (only live
+  tests count against it).
+
 ## D-021 Phase 5: fusion, hybrid mode, --explain, compare (2026-11-20)
 - `retrieval/fusion.py` holds pure functions (no I/O), so `service.py` may use them directly.
   `rrf` uses weights 1/1 and ignores RRF_WEIGHT_*; `weighted_rrf` uses RRF_WEIGHT_BM25/DENSE;

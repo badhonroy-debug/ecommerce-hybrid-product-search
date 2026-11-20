@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     cohere_api_key: SecretStr | None = None
     cohere_rerank_model: str = Field(default="rerank-v5.0-pro", min_length=1)
     cohere_doc_format: CohereDocFormat = "text"
+    cohere_cache_path: Path = Path(".cache/cohere_rerank.jsonl")  # gitignored; saves trial quota
     rerank_timeout_s: float = Field(default=10.0, gt=0)
     rerank_max_doc_tokens: int = Field(default=256, ge=16)
 

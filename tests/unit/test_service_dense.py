@@ -12,7 +12,7 @@ from shopsearch.errors import ModeNotAvailableError
 from shopsearch.factory import build_search_service
 from shopsearch.indexing import tokenization_config
 from shopsearch.interfaces import Candidate, Vector
-from shopsearch.models import MatchType, SearchFilters, SearchMode
+from shopsearch.models import MatchType, RerankProvider, SearchFilters, SearchMode
 from shopsearch.retrieval.bm25_retriever import document_tokens
 from shopsearch.retrieval.dense_retriever import (
     QdrantDenseRetriever,
@@ -20,8 +20,9 @@ from shopsearch.retrieval.dense_retriever import (
     write_collection,
 )
 from shopsearch.retrieval.embedder import CachedEmbedder
+from shopsearch.retrieval.rerankers import NoopReranker
 from shopsearch.service import SearchService
-from tests.fakes import FakeEmbedder
+from tests.fakes import FakeEmbedder, FakeReranker
 
 PRODUCTS = generate_catalog(200, 42)
 
@@ -42,6 +43,7 @@ def parts(make_settings: Callable[..., Settings]) -> Iterator[tuple[SearchServic
         [document_tokens(p, config) for p in PRODUCTS],
         embedder=CachedEmbedder(inner),
         dense=QdrantDenseRetriever(client),
+        rerankers={RerankProvider.LOCAL: FakeReranker(), RerankProvider.NONE: NoopReranker()},
     )
     with svc:
         yield svc, inner
@@ -101,7 +103,7 @@ def test_dense_mode_needs_dense_components(make_settings: Callable[..., Settings
         bm25_only.search(_dense("couch"))  # type: ignore[arg-type]
     with pytest.raises(ModeNotAvailableError, match="'hybrid' needs an embedder"):
         bm25_only.search(service.build_request("couch", mode=SearchMode.HYBRID))
-    with pytest.raises(ModeNotAvailableError, match="phase 6"):
+    with pytest.raises(ModeNotAvailableError, match="'hybrid_rerank' needs an embedder"):
         bm25_only.search(service.build_request("couch", mode=SearchMode.HYBRID_RERANK))
 
 
@@ -144,7 +146,7 @@ def test_hybrid_with_no_lexical_match_uses_dense_only(
     result = svc.search(_hybrid("qqzzx"))  # type: ignore[arg-type]
     assert result.hits
     assert all(h.bm25_rank is None for h in result.hits)
-    assert "BM25 found no lexical match; hybrid shows dense results only" in result.notices
+    assert "BM25 found no lexical match; fused list is dense results only" in result.notices
 
 
 @pytest.mark.parametrize("method", ["rrf", "weighted_rrf", "convex"])
@@ -185,12 +187,14 @@ def test_compare_runs_every_mode(parts: tuple[SearchService, FakeEmbedder]) -> N
     assert [c.mode for c in columns] == [
         SearchMode.BM25, SearchMode.DENSE, SearchMode.HYBRID, SearchMode.HYBRID_RERANK,
     ]  # fmt: skip
-    for column in columns[:3]:
+    for column in columns:  # every mode is available since phase 6
+        assert column.unavailable is None
         assert column.result is not None
         assert len(column.result.hits) == 3
-    assert columns[3].result is None
-    assert columns[3].unavailable is not None
-    assert "phase 6" in columns[3].unavailable
+    reranked = columns[3].result
+    assert reranked is not None
+    assert reranked.reranked
+    assert reranked.reranker == "local"
 
 
 class ClosingDense:

@@ -128,7 +128,7 @@ def test_top_k_larger_than_candidates(svc: SearchService) -> None:
 
 
 def test_errors(svc: SearchService) -> None:
-    with pytest.raises(ModeNotAvailableError, match="phase 6"):
+    with pytest.raises(ModeNotAvailableError, match="needs an embedder"):
         svc.search(service.build_request("mouse"))  # default mode hybrid_rerank
     with pytest.raises(InvalidTopKError, match="MAX_TOP_K"):
         svc.search(_req("mouse", top_k=51))

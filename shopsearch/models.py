@@ -157,6 +157,7 @@ class SearchResult(_Frozen):
     corrections: list[str] = Field(default_factory=list)
     notices: list[str] = Field(default_factory=list)
     reranked: bool = False
+    reranker: str | None = None  # provider that produced the final order (hybrid_rerank only)
     rerank_skipped_reason: str | None = None
     stage_latency_ms: StageLatency = Field(default_factory=StageLatency)
     total_ms: float = 0.0

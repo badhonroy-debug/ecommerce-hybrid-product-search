@@ -78,12 +78,16 @@ def _fake_embedder_in_factory(
     """Default tests never build a real fastembed model, even via factory.py (CLI paths)."""
     if request.node.get_closest_marker("model") or request.node.get_closest_marker("live"):
         return
-    from tests.fakes import FakeEmbedder
+    from tests.fakes import FakeEmbedder, FakeReranker
 
     def fake_build_embedder(settings: Settings) -> FakeEmbedder:
         return FakeEmbedder(dim=settings.embedding_dim, query_prefix=settings.embed_query_prefix)
 
+    def fake_build_local_reranker(settings: Settings) -> FakeReranker:
+        return FakeReranker("local")
+
     monkeypatch.setattr("shopsearch.factory.build_embedder", fake_build_embedder)
+    monkeypatch.setattr("shopsearch.factory.build_local_reranker", fake_build_local_reranker)
 
 
 @pytest.fixture(autouse=True)
