@@ -10,9 +10,12 @@ from typing import Annotated
 
 import typer
 from rich.console import Console
+from rich.table import Table
 
-from shopsearch import __version__
+from shopsearch import __version__, service
+from shopsearch.config import Settings, load_settings
 from shopsearch.errors import AppError
+from shopsearch.log import configure_logging
 
 app = typer.Typer(
     name="shopsearch",
@@ -21,7 +24,14 @@ app = typer.Typer(
     add_completion=False,
     pretty_exceptions_enable=False,
 )
+console = Console()
 err_console = Console(stderr=True)
+
+
+def _settings() -> Settings:
+    settings = load_settings()
+    configure_logging(settings.log_level, settings.log_format)
+    return settings
 
 
 def _print_version(value: bool) -> None:
@@ -40,6 +50,45 @@ def root(
     ] = False,
 ) -> None:
     """ShopSearch CLI."""
+
+
+@app.command()
+def generate(
+    size: Annotated[
+        int | None, typer.Option("--size", min=1, help="Number of products (default CATALOG_SIZE).")
+    ] = None,
+    seed: Annotated[int | None, typer.Option("--seed", help="Seed (default CATALOG_SEED).")] = None,
+) -> None:
+    """Generate the synthetic catalog and golden queries (deterministic for size + seed)."""
+    report = service.generate_data(_settings(), size=size, seed=seed)
+
+    console.print(
+        f"Wrote [bold]{report.size}[/] products ({report.brands} brands) -> {report.catalog_path}"
+    )
+    console.print(f"  sha256 {report.catalog_sha256}", style="dim")
+    categories = Table("category", "products", title=f"Catalog (seed {report.seed})")
+    for category, count in report.products_by_category.items():
+        categories.add_row(category, str(count))
+    console.print(categories)
+
+    queries = Table("query_type", "dev", "test", "total", title="Golden queries")
+    total = {"dev": 0, "test": 0}
+    for query_type, counts in report.queries_by_type.items():
+        queries.add_row(
+            query_type, str(counts["dev"]), str(counts["test"]), str(sum(counts.values()))
+        )
+        total["dev"] += counts["dev"]
+        total["test"] += counts["test"]
+    queries.add_row("[bold]all", str(total["dev"]), str(total["test"]), str(sum(total.values())))
+    console.print(queries)
+    console.print(f"Wrote golden queries -> {report.golden_path}")
+    console.print(f"  sha256 {report.golden_sha256}", style="dim")
+    if report.skipped_queries:
+        console.print(
+            f"[yellow]Notice:[/] {len(report.skipped_queries)} queries matched no product in this "
+            f"catalog and were skipped: {', '.join(report.skipped_queries)}",
+            highlight=False,
+        )
 
 
 def report_error(exc: AppError) -> int:

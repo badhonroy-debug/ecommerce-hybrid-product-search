@@ -4,7 +4,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 
 - [x] Phase 0 — Planning: PLAN.md written, library facts verified, approved 2026-11-20 (Q1–Q6 resolved → docs/DECISIONS.md)
 - [x] Phase 1 — Scaffold (uv project, config, errors, models, interfaces, Makefile, lint/type/test setup)
-- [ ] Phase 2 — Generator + loader + golden queries (determinism + validation tests)
+- [x] Phase 2 — Generator + loader + golden queries (determinism + validation tests) — **awaiting your review of `data/golden_handwritten.yaml`**
 - [ ] Phase 3 — Tokenizer + query analyzer + BM25 retriever + `index` / `search --mode bm25`
 - [ ] Phase 4 — Dense retriever (fastembed + Qdrant local) + `--mode dense`
 - [ ] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
@@ -27,13 +27,34 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   allows localhost, FakeEmbedder protocol conformance).
 - `make lint test`: ruff check + format check + mypy strict: clean; 51 passed.
 
+## Phase 2 — done (2026-11-20)
+- `shopsearch/data/vocab.py` (20 fictional brands, 7 categories, 35 subcategories with attribute
+  schemas, synonyms, description templates), `generator.py` (seeded model families with variants,
+  one-char-apart siblings, cross-brand near-duplicates), `labels.py` (label rules → labels),
+  `golden.py` (generated queries, hand-written YAML loader, stratified split), `loader.py`
+  (validated JSONL load with one aggregated report; deterministic writer),
+  `retrieval/filters.py` (product filter predicate), `service.generate_data`, CLI `generate`.
+- `data/catalog.jsonl` (1,500 products, sha256 015e91cc…) and `data/golden_queries.jsonl`
+  (104 queries: 56 dev / 48 test, 0 skipped) committed; `data/golden_handwritten.yaml` (49 queries).
+- Tests: 109 passing (58 new): byte-identical regeneration, committed files == regeneration,
+  exact sizes 0/1/2/7/200, SKU format/codes, 2-4 sentence descriptions, sibling models, variants,
+  near-duplicates, inch formats, synonyms absent from titles/tags, loader aggregated errors
+  (dup id/sku, bad price/rating, missing field, bad JSON, truncation), golden balance/split/labels/
+  no-title-copy, per-type label checks, small-catalog skipping, label-rule semantics, typo maker.
+- `make lint test`: ruff + format + mypy strict clean; 109 passed.
+
 ## Deviations
 - `shopsearch/log.py` instead of `logging.py` (D-010).
 - Added setting `GOLDEN_HANDWRITTEN_PATH` (D-009).
 - pytest runs with `--basetemp=.pytest_tmp` so the "cache not in system temp" rule can stay strict (D-010).
+- Phase 2: added `shopsearch/data/vocab.py`, `labels.py`, `golden.py` (not in SPEC §2's list; they
+  split generator.py's responsibilities) and created `retrieval/filters.py` early for the shared
+  filter predicate (D-011, D-012).
 
 ## Open issues
-- `.env` is not in the project folder yet (checked only that it exists, never read it). Before
-  phase 4 (real models) and phase 6 (Cohere) it needs `FASTEMBED_CACHE_PATH=D:\dev-cache\fastembed`
-  and `COHERE_API_KEY=...`. `Copy-Item .env.example .env` and fill those two in.
+- **Review needed:** `data/golden_handwritten.yaml` (49 queries) before phase 3. After your OK it is
+  frozen. Note `h-attribute-01` has no grade-2 product in this catalog (D-012).
+- **`.env`: `FASTEMBED_CACHE_PATH=` is empty** (checked key presence only, never values). Phase 2 ran
+  with it set for the process only. Please set `FASTEMBED_CACHE_PATH=D:\dev-cache\fastembed` in
+  `.env` before phase 4. `COHERE_API_KEY` is present.
 - The scratch venv used for the phase-0 probes lives in my session scratchpad; it is not part of the project.

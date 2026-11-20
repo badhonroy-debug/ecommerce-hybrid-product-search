@@ -17,8 +17,14 @@ from typing import Any
 import pytest
 
 from shopsearch.config import Settings
+from shopsearch.data.generator import generate_catalog
+from shopsearch.data.golden import GoldenBuild, generate_golden, load_handwritten
+from shopsearch.models import Product
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+HANDWRITTEN_PATH = REPO_ROOT / "data" / "golden_handwritten.yaml"
+DEFAULT_SIZE = 1500
+DEFAULT_SEED = 42
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", ""})  # noqa: S104
 
 
@@ -89,6 +95,7 @@ def make_settings(tmp_path: Path, model_cache: Path) -> Callable[..., Settings]:
         values: dict[str, Any] = {
             "catalog_path": tmp_path / "data" / "catalog.jsonl",
             "golden_path": tmp_path / "data" / "golden_queries.jsonl",
+            "golden_handwritten_path": HANDWRITTEN_PATH,
             "index_dir": tmp_path / "indexes",
             "fastembed_cache_path": model_cache,
         }
@@ -101,3 +108,14 @@ def make_settings(tmp_path: Path, model_cache: Path) -> Callable[..., Settings]:
 @pytest.fixture
 def settings(make_settings: Callable[..., Settings]) -> Settings:
     return make_settings()
+
+
+@pytest.fixture(scope="session")
+def default_products() -> list[Product]:
+    """The default catalog (size 1500, seed 42), built in memory once per test session."""
+    return generate_catalog(DEFAULT_SIZE, DEFAULT_SEED)
+
+
+@pytest.fixture(scope="session")
+def default_golden(default_products: list[Product]) -> GoldenBuild:
+    return generate_golden(default_products, DEFAULT_SEED, load_handwritten(HANDWRITTEN_PATH))

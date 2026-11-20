@@ -71,6 +71,41 @@ ablation variant appears on test.
 (default `./data/golden_handwritten.yaml`, the hand-written query + label-rule source from PLAN §2.3).
 A test keeps `.env.example` and `Settings` in sync.
 
+## D-011 Synthetic catalog design (phase 2, 2026-11-20)
+- Built from **model families**: brand + subcategory + model number + fixed attributes + price +
+  one shared description, emitted as 1-4 variants (color, or size for apparel/shoes/bed frames).
+  25% of families get a sibling whose model number differs in its last digit (MX-400 / MX-401),
+  15% get a cross-brand near-duplicate (same attributes, similar price, new model number).
+- Three model-number styles: `MX-400` codes (electronics, computer accessories, some sports),
+  `Pro 3S` (electronics, kitchen), and line names `Summit 12` (everything else). Line names
+  also collide one-character-apart by chance, which is realistic and adds more exact-match stress.
+- Synonyms (couch, earphones, notebook stand, ...) never appear in titles or tags. Each family's
+  description uses the canonical noun or a random synonym with probability 0.5, so BM25 can match
+  a synonym query on some products' descriptions but not on titles. Measured, not hidden.
+- Monitor/desk sizes appear in titles as `27-inch`, `27"` or `27 inch` (random per product) to
+  stress unit normalization (SPEC §6).
+- Output is UTF-8 JSONL with LF endings, written as bytes, so the SHA-256 is identical on every
+  OS. A test regenerates the default catalog and compares it byte-for-byte with `data/`.
+
+## D-012 Golden set construction (phase 2, 2026-11-20)
+- 104 queries: 55 generated, 49 hand-written; every type has 11 except semantic (16).
+- Hand-written queries are **label rules** in `data/golden_handwritten.yaml`
+  (`{grade, where}` over product fields / attributes, `__gte`/`__lte`, any-of lists); the generator
+  materializes product ids. A product's grade is its best matching rule. Products failing the
+  query's request filters are never relevant. Rule matching is type-strict (YAML `32` != `"32"`,
+  `true` != `1`).
+- Queries whose rules match nothing (only possible with non-default size/seed) are **skipped and
+  reported**, never silently relabelled. A test asserts zero skips on the committed default data.
+- Generated `partial_model` queries prefer models that have a one-character-apart sibling and
+  rotate across the three model-number styles, so SKU-like codes (`eh-760 mouse`) are represented.
+- Generated queries are built from structured fields (model number, attribute phrases, synonyms,
+  typos); a test asserts no query contains any full product title.
+- dev/test split: stratified by query_type, seeded (`golden:<seed>`), dev gets the extra one when
+  a type has an odd count.
+- Known property: `h-attribute-01` ("waterproof running jacket size M") has **no grade-2 product**
+  in the seed-42 catalog (no waterproof running jacket comes in M); its 6 grade-1 labels are the
+  other sizes. Kept as-is: it's a realistic "exact item unavailable" query.
+
 ## D-010 Phase 1 scaffolding choices (2026-11-20)
 - Package at repo root (`shopsearch/`, SPEC §2), built with `uv_build` (`module-root = ""`).
 - Logging module is `shopsearch/log.py`, not `logging.py`, to avoid confusion with the stdlib name.

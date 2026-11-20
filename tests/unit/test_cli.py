@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from typer.testing import CliRunner
 
 from shopsearch import __version__, cli
-from shopsearch.errors import IndexMissingError, ModelLoadError
+from shopsearch.errors import ConfigError, IndexMissingError, ModelLoadError
+from tests.conftest import HANDWRITTEN_PATH
 
 runner = CliRunner()
 
@@ -19,6 +22,28 @@ def test_version() -> None:
     result = runner.invoke(cli.app, ["--version"])
     assert result.exit_code == 0
     assert __version__ in result.output
+
+
+def test_generate_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, model_cache: Path
+) -> None:
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(model_cache))
+    monkeypatch.setenv("CATALOG_PATH", str(tmp_path / "out" / "catalog.jsonl"))
+    monkeypatch.setenv("GOLDEN_PATH", str(tmp_path / "out" / "golden.jsonl"))
+    monkeypatch.setenv("GOLDEN_HANDWRITTEN_PATH", str(HANDWRITTEN_PATH))
+    result = runner.invoke(cli.app, ["generate", "--size", "40", "--seed", "3"])
+    assert result.exit_code == 0, result.output
+    assert "Wrote 40 products" in result.output
+    assert "Golden queries" in result.output
+    assert "were skipped" in result.output  # tiny catalog can't satisfy every hand-written rule
+    assert (tmp_path / "out" / "catalog.jsonl").is_file()
+    assert (tmp_path / "out" / "golden.jsonl").is_file()
+
+
+def test_generate_without_cache_path_is_a_config_error() -> None:
+    result = runner.invoke(cli.app, ["generate", "--size", "5"])
+    assert isinstance(result.exception, ConfigError)
+    assert result.exception.exit_code == 1
 
 
 @pytest.mark.parametrize(("error", "code"), [(IndexMissingError, 1), (ModelLoadError, 2)])

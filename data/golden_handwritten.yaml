@@ -1,0 +1,285 @@
+# Hand-written golden queries (SPEC §5). Paraphrases written by a person, labelled by RULES.
+#
+# Each entry: id, query, type, optional filters (request parameters, same as the CLI flags),
+# and labels: a list of {grade, where}. A product's grade is the highest matching rule;
+# products failing the request filters are never relevant. zero_result queries have no labels.
+#
+# where keys: brand, category, subcategory, in_stock, price, rating, or attributes.<name>;
+# add __gte / __lte for numeric comparisons; a list means "any of". Strings must match the
+# catalog exactly, so sizes like "32" are quoted.
+#
+# FROZEN after review (CLAUDE.md): never edit queries or labels to improve metrics.
+
+# ---------------------------------------------------------------- semantic (16)
+- id: h-semantic-01
+  query: something to keep coffee hot all morning
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: travel mugs, attributes.insulated: true}}
+    - {grade: 1, where: {subcategory: travel mugs}}
+    - {grade: 1, where: {subcategory: water bottles, attributes.insulated: true}}
+
+- id: h-semantic-02
+  query: comfortable mouse for long work days
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: mice, attributes.ergonomic: true}}
+    - {grade: 1, where: {subcategory: mice}}
+
+- id: h-semantic-03
+  query: raise my laptop screen to eye level
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: laptop stands, attributes.adjustable: true}}
+    - {grade: 1, where: {subcategory: laptop stands}}
+
+- id: h-semantic-04
+  query: quiet clicking mouse for a library
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: mice, attributes.silent_clicks: true}}
+    - {grade: 1, where: {subcategory: mice}}
+
+- id: h-semantic-05
+  query: block out airplane engine noise on long flights
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: headphones, attributes.noise_cancelling: true}}
+    - {grade: 1, where: {subcategory: headphones}}
+
+- id: h-semantic-06
+  query: charge my phone several times on a camping trip
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: power banks, attributes.capacity_mah__gte: 20000}}
+    - {grade: 1, where: {subcategory: power banks}}
+
+- id: h-semantic-07
+  query: track my runs without carrying a phone
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: smartwatches, attributes.gps: true}}
+    - {grade: 1, where: {subcategory: smartwatches}}
+
+- id: h-semantic-08
+  query: crispy fries with hardly any oil
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: air fryers}}
+
+- id: h-semantic-09
+  query: heat water quickly for green tea
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: kettles, attributes.temperature_control: true}}
+    - {grade: 1, where: {subcategory: kettles}}
+
+- id: h-semantic-10
+  query: seating for the whole family to watch movies
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: sofas, attributes.seats__gte: 3}}
+    - {grade: 1, where: {subcategory: sofas}}
+
+- id: h-semantic-11
+  query: work on my feet instead of sitting all day
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: desks, attributes.standing: true}}
+
+- id: h-semantic-12
+  query: stay dry on a rainy mountain trail
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: jackets, attributes.waterproof: true, attributes.activity: hiking}}
+    - {grade: 1, where: {subcategory: jackets, attributes.waterproof: true}}
+
+- id: h-semantic-13
+  query: cozy layer for chilly evenings at home
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: hoodies, attributes.fleece: true}}
+    - {grade: 1, where: {subcategory: hoodies}}
+
+- id: h-semantic-14
+  query: protect my skin during a day of swimming at the beach
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: sunscreens, attributes.water_resistant: true}}
+    - {grade: 1, where: {subcategory: sunscreens}}
+
+- id: h-semantic-15
+  query: dry my hair fast without frizz
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: hair dryers, attributes.ionic: true}}
+    - {grade: 1, where: {subcategory: hair dryers}}
+
+- id: h-semantic-16
+  query: look sharp on video meetings
+  type: semantic
+  labels:
+    - {grade: 2, where: {subcategory: webcams, attributes.resolution: ["1080p", "4K"]}}
+    - {grade: 1, where: {subcategory: webcams}}
+
+# ---------------------------------------------------------------- attribute (6)
+- id: h-attribute-01
+  query: waterproof running jacket size M
+  type: attribute
+  labels:
+    - {grade: 2, where: {subcategory: jackets, attributes.waterproof: true, attributes.activity: running, attributes.size: "M"}}
+    - {grade: 1, where: {subcategory: jackets, attributes.waterproof: true, attributes.activity: running}}
+
+- id: h-attribute-02
+  query: 27 inch 4k monitor
+  type: attribute
+  labels:
+    - {grade: 2, where: {subcategory: monitors, attributes.screen_size_in: 27, attributes.resolution: "4K"}}
+    - {grade: 1, where: {subcategory: monitors, attributes.screen_size_in: 27}}
+
+- id: h-attribute-03
+  query: wireless noise cancelling headphones
+  type: attribute
+  labels:
+    - {grade: 2, where: {subcategory: headphones, attributes.wireless: true, attributes.noise_cancelling: true}}
+    - {grade: 1, where: {subcategory: headphones, attributes.noise_cancelling: true}}
+
+- id: h-attribute-04
+  query: 6 quart digital air fryer
+  type: attribute
+  labels:
+    - {grade: 2, where: {subcategory: air fryers, attributes.capacity_qt: 6, attributes.digital: true}}
+    - {grade: 1, where: {subcategory: air fryers, attributes.capacity_qt: 6}}
+
+- id: h-attribute-05
+  query: queen bed frame with storage drawers
+  type: attribute
+  labels:
+    - {grade: 2, where: {subcategory: bed frames, attributes.size: queen, attributes.storage: true}}
+    - {grade: 1, where: {subcategory: bed frames, attributes.storage: true}}
+
+- id: h-attribute-06
+  query: sulfate free shampoo for curly hair
+  type: attribute
+  labels:
+    - {grade: 2, where: {subcategory: shampoos, attributes.hair_type: curly, attributes.sulfate_free: true}}
+    - {grade: 1, where: {subcategory: shampoos, attributes.hair_type: curly}}
+
+# ---------------------------------------------------------------- filtered (4)
+- id: h-filtered-01
+  query: wireless keyboard
+  type: filtered
+  filters: {max_price: 50}
+  labels:
+    - {grade: 2, where: {subcategory: keyboards, attributes.wireless: true}}
+
+- id: h-filtered-02
+  query: office chair
+  type: filtered
+  filters: {min_rating: 4.0, in_stock: true}
+  labels:
+    - {grade: 2, where: {subcategory: office chairs}}
+
+- id: h-filtered-03
+  query: running shoes
+  type: filtered
+  filters: {brand: Stridewell}
+  labels:
+    - {grade: 2, where: {subcategory: running shoes}}
+
+- id: h-filtered-04
+  query: sofa
+  type: filtered
+  filters: {category: furniture, max_price: 1200}
+  labels:
+    - {grade: 2, where: {subcategory: sofas}}
+
+# ---------------------------------------------------------------- synonym (6)
+- id: h-synonym-01
+  query: couch
+  type: synonym
+  labels:
+    - {grade: 2, where: {subcategory: sofas}}
+
+- id: h-synonym-02
+  query: earphones
+  type: synonym
+  labels:
+    - {grade: 2, where: {subcategory: headphones}}
+
+- id: h-synonym-03
+  query: notebook stand
+  type: synonym
+  labels:
+    - {grade: 2, where: {subcategory: laptop stands}}
+
+- id: h-synonym-04
+  query: sneakers for jogging
+  type: synonym
+  labels:
+    - {grade: 2, where: {subcategory: running shoes, attributes.terrain: road}}
+    - {grade: 1, where: {subcategory: running shoes}}
+
+- id: h-synonym-05
+  query: bookcase
+  type: synonym
+  labels:
+    - {grade: 2, where: {subcategory: bookshelves}}
+
+- id: h-synonym-06
+  query: sunblock spf 50
+  type: synonym
+  labels:
+    - {grade: 2, where: {subcategory: sunscreens, attributes.spf: 50}}
+    - {grade: 1, where: {subcategory: sunscreens}}
+
+# ---------------------------------------------------------------- brand_category (3)
+- id: h-brand-category-01
+  query: Thermora travel mugs
+  type: brand_category
+  labels:
+    - {grade: 2, where: {brand: Thermora, subcategory: travel mugs}}
+
+- id: h-brand-category-02
+  query: lumberly desks
+  type: brand_category
+  labels:
+    - {grade: 2, where: {brand: Lumberly, subcategory: desks}}
+
+- id: h-brand-category-03
+  query: Auralis speaker
+  type: brand_category
+  labels:
+    - {grade: 2, where: {brand: Auralis, subcategory: speakers}}
+
+# ---------------------------------------------------------------- typo (3)
+- id: h-typo-01
+  query: thermora travle mugs
+  type: typo
+  labels:
+    - {grade: 2, where: {brand: Thermora, subcategory: travel mugs}}
+
+- id: h-typo-02
+  query: lumbrly desk
+  type: typo
+  labels:
+    - {grade: 2, where: {brand: Lumberly, subcategory: desks}}
+
+- id: h-typo-03
+  query: glowmere moisturiser
+  type: typo
+  labels:
+    - {grade: 2, where: {brand: Glowmere, subcategory: moisturizers}}
+
+# ---------------------------------------------------------------- zero_result (11)
+- {id: h-zero-01, query: lawn mower, type: zero_result}
+- {id: h-zero-02, query: acoustic guitar strings, type: zero_result}
+- {id: h-zero-03, query: dry dog food, type: zero_result}
+- {id: h-zero-04, query: winter car tires, type: zero_result}
+- {id: h-zero-05, query: baby stroller, type: zero_result}
+- {id: h-zero-06, query: snowboard bindings, type: zero_result}
+- {id: h-zero-07, query: printer ink cartridges, type: zero_result}
+- {id: h-zero-08, query: garden hose reel, type: zero_result}
+- {id: h-zero-09, query: fishing rod and reel, type: zero_result}
+- {id: h-zero-10, query: wedding dress, type: zero_result}
+- {id: h-zero-11, query: aquarium filter pump, type: zero_result}

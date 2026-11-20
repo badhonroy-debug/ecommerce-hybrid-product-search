@@ -44,7 +44,9 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PTH", "S", "C4", "P
 ignore = []
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "S311"]
+# seeded random is the point of the generator (determinism), not cryptography
+"shopsearch/data/**" = ["S311"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
