@@ -17,6 +17,7 @@ from shopsearch import __version__, service
 from shopsearch.config import Settings, load_settings
 from shopsearch.errors import AppError
 from shopsearch.log import configure_logging
+from shopsearch.models import RerankProvider, SearchMode, SearchResult
 
 app = typer.Typer(
     name="shopsearch",
@@ -90,6 +91,104 @@ def generate(
             f"catalog and were skipped: {', '.join(report.skipped_queries)}",
             highlight=False,
         )
+
+
+@app.command()
+def index(
+    rebuild: Annotated[
+        bool,
+        typer.Option("--rebuild", help="Rebuild even if the catalog and settings are unchanged."),
+    ] = False,
+) -> None:
+    """Build the search indexes (phase 3: BM25 corpus) and the index manifest."""
+    report = service.build_search_index(_settings(), rebuild=rebuild)
+    if report.built:
+        console.print(
+            f"Indexed [bold]{report.products}[/] products ({report.vocabulary} BM25 terms) "
+            f"-> {report.index_dir} in {report.seconds:.2f}s  [dim]({escape(report.reason)})[/]"
+        )
+    else:
+        console.print(
+            f"Index is up to date ({report.products} products, {report.vocabulary} BM25 terms); "
+            "nothing to do. Use --rebuild to force."
+        )
+
+
+@app.command()
+def search(
+    query: Annotated[str, typer.Argument(help="What to search for, or an exact SKU.")],
+    mode: Annotated[SearchMode, typer.Option("--mode", help="Retrieval mode.")] = (
+        SearchMode.HYBRID_RERANK
+    ),
+    reranker: Annotated[
+        RerankProvider | None, typer.Option("--reranker", help="Override RERANK_PROVIDER.")
+    ] = None,
+    brand: Annotated[str | None, typer.Option("--brand")] = None,
+    category: Annotated[str | None, typer.Option("--category")] = None,
+    min_price: Annotated[float | None, typer.Option("--min-price")] = None,
+    max_price: Annotated[float | None, typer.Option("--max-price")] = None,
+    in_stock: Annotated[bool, typer.Option("--in-stock", help="Only in-stock products.")] = False,
+    min_rating: Annotated[float | None, typer.Option("--min-rating")] = None,
+    top_k: Annotated[int | None, typer.Option("--top-k", help="Results to show.")] = None,
+    explain: Annotated[bool, typer.Option("--explain", help="Show per-hit ranks.")] = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the raw SearchResult JSON.")
+    ] = False,
+) -> None:
+    """Search the catalog. Exit 0 even when nothing matches."""
+    settings = _settings()
+    request = service.build_request(
+        query,
+        mode=mode,
+        reranker=reranker,
+        brand=brand,
+        category=category,
+        min_price=min_price,
+        max_price=max_price,
+        in_stock=True if in_stock else None,
+        min_rating=min_rating,
+        top_k=top_k,
+        explain=explain,
+    )
+    result = service.open_search_service(settings).search(request)
+    if as_json:
+        typer.echo(result.model_dump_json(indent=2))
+        return
+    _print_result(query, result)
+
+
+def _print_result(query: str, result: SearchResult) -> None:
+    for correction in result.corrections:
+        console.print(f"[cyan]{escape(correction)}[/]")
+    for notice in result.notices:
+        console.print(f"[yellow]Notice:[/] {escape(notice)}", highlight=False)
+    title = f"{escape(query)!s} — {result.mode.value}, {result.match_type.value}"
+    if not result.hits:
+        console.print(f"No results for {title}.", highlight=False)
+        console.print(f"[dim]{result.total_ms:.1f} ms[/]")
+        return
+    table = Table("#", "sku", "title", "brand", "price", "stock", "score", title=title)
+    explain = any(hit.explanation for hit in result.hits)
+    if explain:
+        table.add_column("bm25 rank")
+    for rank, hit in enumerate(result.hits, start=1):
+        row = [
+            str(rank),
+            hit.sku,
+            escape(hit.title),
+            hit.brand,
+            f"{hit.price:.2f}",
+            "yes" if hit.in_stock else "no",
+            f"{hit.final_score:.3f}",
+        ]
+        if explain:
+            row.append(str(hit.bm25_rank) if hit.bm25_rank is not None else "-")
+        table.add_row(*row)
+    console.print(table)
+    stages = ", ".join(
+        f"{name} {ms:.1f}" for name, ms in result.stage_latency_ms.model_dump().items() if ms
+    )
+    console.print(f"[dim]{len(result.hits)} result(s) in {result.total_ms:.1f} ms ({stages})[/]")
 
 
 golden_app = typer.Typer(help="Golden query set tools.", no_args_is_help=True)

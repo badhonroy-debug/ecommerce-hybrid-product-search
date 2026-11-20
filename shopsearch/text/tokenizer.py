@@ -86,6 +86,7 @@ def product_text_fields(product: Product) -> dict[str, str]:
     return {
         "title": product.title,
         "brand": product.brand,
+        "sku": product.sku,  # BRD-CAT-12345 -> whole + parts, so near-miss SKUs find siblings
         "category": f"{product.category} {product.subcategory}",
         "attributes": attribute_values,
         "tags": " ".join(product.tags),

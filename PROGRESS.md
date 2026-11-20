@@ -5,7 +5,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [x] Phase 0 — Planning: PLAN.md written, library facts verified, approved 2026-11-20 (Q1–Q6 resolved → docs/DECISIONS.md)
 - [x] Phase 1 — Scaffold (uv project, config, errors, models, interfaces, Makefile, lint/type/test setup)
 - [x] Phase 2 — Generator + loader + golden queries (determinism + validation tests) — **awaiting your review of `data/golden_handwritten.yaml`**
-- [ ] Phase 3 — Tokenizer + query analyzer + BM25 retriever + `index` / `search --mode bm25`
+- [x] Phase 3 — Tokenizer + query analyzer + BM25 retriever + `index` / `search --mode bm25`
 - [ ] Phase 4 — Dense retriever (fastembed + Qdrant local) + `--mode dense`
 - [ ] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
 - [ ] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
@@ -54,6 +54,8 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - `make lint test`: clean; 148 passed. `golden check`: 1 error, 4 warnings, 17 info (exit 1).
 
 ## Deviations
+- Phase 3: SKU added to BM25 document text (D-018; consistent with SPEC §6's SKU token rule);
+  `stats` deferred; manifest also stores `bm25_document_version`.
 - `shopsearch/log.py` instead of `logging.py` (D-010).
 - Added setting `GOLDEN_HANDWRITTEN_PATH` (D-009).
 - pytest runs with `--basetemp=.pytest_tmp` so the "cache not in system temp" rule can stay strict (D-010).
@@ -66,9 +68,30 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - `data/golden_handwritten.yaml`, `data/golden_queries.jsonl`, `data/catalog.jsonl` are read-only,
   pinned by sha256 in `tests/integration/test_golden_frozen.py` (D-017).
 
+## Phase 3 — done (2026-11-20)
+- `text/query_analyzer.py` (validation, exact-SKU detection, fuzzy brand correction),
+  `retrieval/filters.py` (validation with suggestions), `retrieval/bm25_retriever.py` (boosted docs,
+  token-overlap candidates, filter-before-rank, JSON corpus), `indexing.py` (manifest, skip/rebuild,
+  stale-index errors), `factory.py`, `SearchService` (bm25 mode + exact-SKU fast path), CLI `index`
+  and `search` (`--mode/--reranker/--brand/--category/--min-price/--max-price/--in-stock/--min-rating/
+  --top-k/--explain/--json`).
+- Real run: `index` → 1,500 products, 5,027 BM25 terms, 0.08 s; second `index` skips. Searches
+  verified by hand: model numbers (`eh 760`, `tr675`, `xq 320`) rank their model first with
+  one-char siblings next; `nordwav` → "showing results for nordwave"; exact SKU (any case) fast
+  path; missing SKU → same brand/category; filters respected; `couch` → 0 results (expected: a
+  held-out synonym, which dense search should solve).
+- Tests: 234 passing (+77): rank_bm25 IDF pinned (floor, df = N/2 → 0, single-doc negative,
+  empty → ZeroDivisionError); single-product catalog; typo'd brand via corrected token; filters
+  mask before top-k; every filter in retriever, service and on a real on-disk index; boosts change
+  ranking; analyzer validation/SKU/fuzzy; index skip/rebuild/mismatch/version; CLI index/search/json/
+  explain/no-results/friendly errors; all 11 frozen exact_sku golden queries hit@1 with zero
+  retrieval calls (acceptance criterion 2).
+- `make lint test`: ruff + format + mypy strict clean; 234 passed. `golden check`: 0 errors.
+
 ## Open issues
-_None._ Next: phase 3 (BM25 retriever, `index`, `search --mode bm25`). The tokenizer is already
-built (D-015).
+- Known BM25 artifact: the brand code `OAK` collides with the material "oak" because SKUs are
+  indexed (D-018). Mild; measurable in phase 7.
+- `stats` command deferred to the API phase (D-018).
 - `.env` resolved: `FASTEMBED_CACHE_PATH=D:\techjays\AI-Engineering\dev-cache\fastembed` loads
   (verified 2026-11-20; folder is created on first model download in phase 4). `COHERE_API_KEY` present.
 - The scratch venv used for the phase-0 probes lives in my session scratchpad; it is not part of the project.

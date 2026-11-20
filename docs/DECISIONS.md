@@ -142,6 +142,46 @@ A test keeps `.env.example` and `Settings` in sync.
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
 
+## D-018 Phase 3: BM25 retrieval, query analysis, index (2026-11-20)
+- **BM25 document** = title × BM25_TITLE_BOOST + brand × BM25_BRAND_BOOST + SKU + category +
+  subcategory + attribute values (booleans excluded) + tags + description, all through the SPEC §6
+  tokenizer. **Candidate rule** (D-001): documents sharing ≥ 1 processed query token, via an
+  inverted index. Only those are scored, with `BM25Okapi.get_batch_scores` (same formula as
+  `get_scores`, checked in the installed source). Filters are applied before ranking. Ties break by
+  product_id. Query tokens are de-duplicated (rank_bm25 would otherwise count a repeated token
+  twice).
+- **SKU is indexed** (whole + parts, unboosted). SPEC §6's tokenizer rule for SKUs implies it, and it
+  lets a not-found SKU fall through to the same brand/category ("similar results").
+  **Known artifact:** brand code `OAK` (Oakhaven) equals the material word "oak". On "oak desk" all
+  14 oak desks still take ranks 1-14, but Oakhaven's get a small edge and non-oak Oakhaven items
+  take ranks 15-26. Kept (spec behavior, frozen catalog); phase 7 can measure an SKU-field ablation.
+- **Small corpora:** with 2-3 documents the average IDF is negative, so the epsilon floor is
+  negative too and longer documents outrank shorter ones. Ranking tests therefore use a background
+  of generated products; a test asserts that background has a positive average IDF.
+- **Corpus** persisted as JSON (`indexes/bm25_corpus.json`); BM25Okapi is rebuilt on load (about 0.1 s for
+  1,500 docs). k1/b are applied at load, so changing them needs no rebuild. The **manifest** stores the
+  catalog sha256, the tokenization settings (boosts, stemming) and `bm25_document_version`.
+  `index` rebuilds when any of them changes (bumping the version forced a rebuild after the SKU
+  field was added) and skips otherwise; `--rebuild` forces it. Searching a missing or stale index
+  raises INDEX_MISSING / INDEX_MISMATCH with a hint.
+- **Query analyzer:** removes control/format characters, collapses whitespace, and returns
+  QUERY_EMPTY / QUERY_TOO_LONG / QUERY_PUNCTUATION_ONLY. Emoji-only queries count as
+  punctuation-only; emoji inside a query are fine. The exact-SKU check is case-insensitive.
+  Fuzzy brand correction uses rapidfuzz `fuzz.ratio` (0-100) on alphabetic tokens of ≥ 4
+  characters that are **not already catalog vocabulary**, so real words are never "corrected".
+  The original token is kept and the brand token added; the result reports
+  "showing results for <brand>".
+- **Exact-SKU fast path** skips retrieval entirely (tested with a retriever that fails if called,
+  on all 11 frozen exact_sku golden queries). If the SKU exists but the filters exclude it, the result
+  is empty with a notice. Filters are never bypassed.
+- **Modes:** only `bm25` is served now. Other modes raise MODE_NOT_AVAILABLE ("arrives in phase N",
+  hint `--mode bm25`). The CLI default stays `hybrid_rerank` as SPEC §12 says.
+- **Layering:** `SearchService` takes Protocol-typed retrievers plus the concrete `QueryAnalyzer`
+  (pure text logic, no model). `service.open_search_service` imports `factory` lazily to avoid the
+  circular import, since factory constructs SearchService. `service.build_request` turns model
+  validation errors into INVALID_FILTER / INVALID_TOP_K.
+- `stats` (SPEC §13) is not built yet; planned with the API phase, where `/stats` needs the same data.
+
 ## D-017 Golden set frozen: git tag `golden-v1` (2026-11-20)
 - Added 12 approved hand-written queries: h-spelling-01..07 (spelling_variant), h-zero-12..13
   (zero_result), h-zero-14..16 (zero_result_hard).

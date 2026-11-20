@@ -1,14 +1,19 @@
-"""The single entry point used by cli.py and api.py (docs/DECISIONS.md D-006).
+"""The single entry point used by cli.py and api.py (docs/DECISIONS.md D-006, D-018).
 
-Search orchestration depends only on the Protocols in interfaces.py (added in phase 3+).
-This module also exposes thin functions for generate / index / eval / stats.
+`SearchService` orchestrates one search and depends only on the Protocols in interfaces.py
+(plus the cheap QueryAnalyzer). Concrete retrievers are built in factory.py. This module also
+exposes thin functions for generate / golden check / index / opening a service.
 """
 
 from __future__ import annotations
 
+import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from pydantic import ValidationError
 
 from shopsearch.config import Settings
 from shopsearch.data.generator import generate_catalog
@@ -20,7 +25,185 @@ from shopsearch.data.golden import (
     split_counts,
 )
 from shopsearch.data.golden_check import GoldenCheckReport, check_golden
-from shopsearch.data.loader import load_catalog, write_jsonl
+from shopsearch.data.loader import file_sha256, load_catalog, write_jsonl
+from shopsearch.errors import InvalidFilterError, InvalidTopKError, ModeNotAvailableError
+from shopsearch.indexing import IndexReport, build_index
+from shopsearch.interfaces import LexicalRetriever
+from shopsearch.models import (
+    Explanation,
+    MatchType,
+    Product,
+    RerankProvider,
+    SearchFilters,
+    SearchHit,
+    SearchMode,
+    SearchRequest,
+    SearchResult,
+    StageLatency,
+)
+from shopsearch.retrieval.filters import product_matches, validate_filters
+from shopsearch.text.query_analyzer import QueryAnalyzer
+
+# Modes this build can serve; the others arrive in later phases (SPEC §18).
+AVAILABLE_MODES: dict[SearchMode, str | None] = {
+    SearchMode.BM25: None,
+    SearchMode.DENSE: "phase 4",
+    SearchMode.HYBRID: "phase 5",
+    SearchMode.HYBRID_RERANK: "phase 6",
+}
+
+
+def _ms(start: float) -> float:
+    return round((time.perf_counter() - start) * 1000, 3)
+
+
+class SearchService:
+    def __init__(
+        self,
+        settings: Settings,
+        products: Sequence[Product],
+        analyzer: QueryAnalyzer,
+        lexical: LexicalRetriever,
+    ) -> None:
+        self.settings = settings
+        self.products = list(products)
+        self._by_id = {p.product_id: p for p in self.products}
+        self._by_sku = {p.sku: p for p in self.products}
+        self._brands = sorted({p.brand for p in self.products})
+        self._categories = sorted({p.category for p in self.products})
+        self._analyzer = analyzer
+        self._lexical = lexical
+
+    def product(self, product_id: str) -> Product | None:
+        return self._by_id.get(product_id)
+
+    def _hit(
+        self, product: Product, score: float, bm25_rank: int | None, explain: bool
+    ) -> SearchHit:
+        return SearchHit(
+            product_id=product.product_id,
+            sku=product.sku,
+            title=product.title,
+            brand=product.brand,
+            price=product.price,
+            in_stock=product.in_stock,
+            final_score=score,
+            bm25_rank=bm25_rank,
+            explanation=Explanation(bm25_rank=bm25_rank) if explain else None,
+        )
+
+    def search(self, request: SearchRequest) -> SearchResult:
+        started = time.perf_counter()
+        phase = AVAILABLE_MODES[request.mode]
+        if phase is not None:
+            raise ModeNotAvailableError(
+                f"Mode {request.mode.value!r} is not implemented yet (arrives in {phase}).",
+                hint="use --mode bm25",
+            )
+        top_k = request.top_k or self.settings.top_k
+        if top_k > self.settings.max_top_k:
+            raise InvalidTopKError(
+                f"top_k {top_k} exceeds MAX_TOP_K {self.settings.max_top_k}.",
+                hint=f"use --top-k {self.settings.max_top_k} or less",
+            )
+        analysis = self._analyzer.analyze(request.query)
+        filters = validate_filters(request.filters, self._brands, self._categories)
+        notices: list[str] = []
+        if request.reranker is not None and request.mode is not SearchMode.HYBRID_RERANK:
+            notices.append(f"--reranker is ignored in {request.mode.value} mode")
+        latency = {"analyze": _ms(started)}
+
+        # Exact-SKU fast path: no retrieval, no embedding, no rerank.
+        if analysis.sku is not None:
+            product = self._by_sku.get(analysis.sku)
+            if product is not None:
+                hits = []
+                if product_matches(product, filters):
+                    hits = [self._hit(product, 1.0, None, request.explain)]
+                else:
+                    notices.append(f"SKU {analysis.sku} exists but is excluded by your filters")
+                return SearchResult(
+                    hits=hits,
+                    mode=request.mode,
+                    match_type=MatchType.EXACT_SKU,
+                    notices=notices,
+                    stage_latency_ms=StageLatency(**latency),
+                    total_ms=_ms(started),
+                )
+            notices.append(f"SKU {analysis.sku} not found, showing similar results")
+
+        if not analysis.bm25_tokens:
+            notices.append("query has no searchable terms (only stopwords)")
+        bm25_started = time.perf_counter()
+        candidates = self._lexical.retrieve(
+            analysis.bm25_tokens, filters, self.settings.candidates_per_retriever
+        )
+        latency["bm25"] = _ms(bm25_started)
+        hits = [
+            self._hit(self._by_id[c.product_id], c.score, c.rank, request.explain)
+            for c in candidates[:top_k]
+        ]
+        if not hits:
+            notices.append("no matching products")
+        return SearchResult(
+            hits=hits,
+            mode=request.mode,
+            match_type=MatchType.SEARCH,
+            corrections=analysis.corrections,
+            notices=notices,
+            stage_latency_ms=StageLatency(**latency),
+            total_ms=_ms(started),
+        )
+
+
+# ------------------------------------------------------------------ facades for cli.py / api.py
+def build_request(
+    query: str,
+    *,
+    mode: SearchMode = SearchMode.HYBRID_RERANK,
+    reranker: RerankProvider | None = None,
+    brand: str | None = None,
+    category: str | None = None,
+    min_price: float | None = None,
+    max_price: float | None = None,
+    in_stock: bool | None = None,
+    min_rating: float | None = None,
+    top_k: int | None = None,
+    explain: bool = False,
+) -> SearchRequest:
+    """Validate raw parameters into a SearchRequest, with specific user errors."""
+    try:
+        filters = SearchFilters(
+            brand=brand,
+            category=category,
+            min_price=min_price,
+            max_price=max_price,
+            in_stock=in_stock,
+            min_rating=min_rating,
+        )
+    except ValidationError as exc:
+        messages = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc']) or 'filters'}: {e['msg']}" for e in exc.errors()
+        )
+        raise InvalidFilterError(f"Invalid filters: {messages}") from None
+    if top_k is not None and top_k < 1:
+        raise InvalidTopKError(f"top_k must be >= 1 (got {top_k}).")
+    return SearchRequest(
+        query=query, mode=mode, filters=filters, top_k=top_k, reranker=reranker, explain=explain
+    )
+
+
+def open_search_service(settings: Settings) -> SearchService:
+    """Load catalog + indexes and wire concrete components (via factory.py)."""
+    # imported lazily: factory imports this module for SearchService
+    from shopsearch.factory import create_search_service
+
+    return create_search_service(settings)
+
+
+def build_search_index(settings: Settings, *, rebuild: bool = False) -> IndexReport:
+    products = load_catalog(settings.catalog_path)
+    return build_index(settings, products, file_sha256(settings.catalog_path), rebuild=rebuild)
 
 
 @dataclass(frozen=True)

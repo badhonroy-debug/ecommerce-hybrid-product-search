@@ -102,6 +102,10 @@ class ProductNotFoundError(_UserError):
     code = "PRODUCT_NOT_FOUND"
 
 
+class ModeNotAvailableError(_UserError):
+    code = "MODE_NOT_AVAILABLE"
+
+
 # --- indexes ---------------------------------------------------------------------------------
 class IndexMissingError(_UserError):
     code = "INDEX_MISSING"

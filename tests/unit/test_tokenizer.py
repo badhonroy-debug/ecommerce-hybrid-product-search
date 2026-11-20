@@ -88,4 +88,5 @@ def test_product_tokens_cover_all_text_fields() -> None:
         "glides",
     } <= tokens
     assert "true" not in tokens  # boolean attribute values are not text
-    assert "nrd-ele-10442" not in tokens  # the SKU is matched by the exact-SKU fast path
+    # SKU is indexed whole + parts (SPEC §6) so a near-miss SKU finds same brand/category items
+    assert {"nrd-ele-10442", "nrd", "ele", "10442"} <= tokens

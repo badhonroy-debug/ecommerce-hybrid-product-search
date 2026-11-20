@@ -59,6 +59,11 @@ warn_unused_configs = true
 module = "shopsearch.*"
 strict = true
 
+# rank_bm25 ships no type hints; it is wrapped by the typed BM25Retriever.
+[[tool.mypy.overrides]]
+module = ["rank_bm25"]
+ignore_missing_imports = true
+
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["tests"]
