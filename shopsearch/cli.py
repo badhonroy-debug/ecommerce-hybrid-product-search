@@ -100,18 +100,18 @@ def index(
         typer.Option("--rebuild", help="Rebuild even if the catalog and settings are unchanged."),
     ] = False,
 ) -> None:
-    """Build the search indexes (phase 3: BM25 corpus) and the index manifest."""
+    """Build the BM25 corpus and the dense Qdrant collection (each only if stale)."""
     report = service.build_search_index(_settings(), rebuild=rebuild)
-    if report.built:
+    console.print(f"Index for [bold]{report.products}[/] products -> {report.index_dir}")
+    for name, part in (("bm25", report.bm25), ("dense", report.dense)):
+        status = "[green]built[/]" if part.built else "up to date"
         console.print(
-            f"Indexed [bold]{report.products}[/] products ({report.vocabulary} BM25 terms) "
-            f"-> {report.index_dir} in {report.seconds:.2f}s  [dim]({escape(report.reason)})[/]"
+            f"  {name:<5} {status}: {escape(part.detail)} in {part.seconds:.2f}s "
+            f"[dim]({escape(part.reason)})[/]",
+            highlight=False,
         )
-    else:
-        console.print(
-            f"Index is up to date ({report.products} products, {report.vocabulary} BM25 terms); "
-            "nothing to do. Use --rebuild to force."
-        )
+    if not report.built:
+        console.print("Nothing to do. Use --rebuild to force.")
 
 
 @app.command()
@@ -150,7 +150,8 @@ def search(
         top_k=top_k,
         explain=explain,
     )
-    result = service.open_search_service(settings).search(request)
+    with service.open_search_service(settings) as search_service:
+        result = search_service.search(request)
     if as_json:
         typer.echo(result.model_dump_json(indent=2))
         return
@@ -171,6 +172,7 @@ def _print_result(query: str, result: SearchResult) -> None:
     explain = any(hit.explanation for hit in result.hits)
     if explain:
         table.add_column("bm25 rank")
+        table.add_column("dense rank")
     for rank, hit in enumerate(result.hits, start=1):
         row = [
             str(rank),
@@ -183,6 +185,7 @@ def _print_result(query: str, result: SearchResult) -> None:
         ]
         if explain:
             row.append(str(hit.bm25_rank) if hit.bm25_rank is not None else "-")
+            row.append(str(hit.dense_rank) if hit.dense_rank is not None else "-")
         table.add_row(*row)
     console.print(table)
     stages = ", ".join(

@@ -6,7 +6,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [x] Phase 1 — Scaffold (uv project, config, errors, models, interfaces, Makefile, lint/type/test setup)
 - [x] Phase 2 — Generator + loader + golden queries (determinism + validation tests) — **awaiting your review of `data/golden_handwritten.yaml`**
 - [x] Phase 3 — Tokenizer + query analyzer + BM25 retriever + `index` / `search --mode bm25`
-- [ ] Phase 4 — Dense retriever (fastembed + Qdrant local) + `--mode dense`
+- [x] Phase 4 — Dense retriever (fastembed + Qdrant local) + `--mode dense`
 - [ ] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
 - [ ] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
 - [ ] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
@@ -54,6 +54,8 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - `make lint test`: clean; 148 passed. `golden check`: 1 error, 4 warnings, 17 info (exit 1).
 
 ## Deviations
+- Phase 4: payload indexes are created but have no effect in local Qdrant (D-019); dense mode
+  embeds the query without fuzzy brand corrections; index manifest is now v2 (per-part).
 - Phase 3: SKU added to BM25 document text (D-018; consistent with SPEC §6's SKU token rule);
   `stats` deferred; manifest also stores `bm25_document_version`.
 - `shopsearch/log.py` instead of `logging.py` (D-010).
@@ -87,6 +89,25 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   explain/no-results/friendly errors; all 11 frozen exact_sku golden queries hit@1 with zero
   retrieval calls (acceptance criterion 2).
 - `make lint test`: ruff + format + mypy strict clean; 234 passed. `golden check`: 0 errors.
+
+## Phase 4 — done (2026-11-20)
+- `retrieval/embedder.py` (FastEmbedEmbedder: lazy model, explicit cache_dir, prefix-once;
+  CachedEmbedder LRU 1000), `retrieval/dense_retriever.py` (embed text, Qdrant collection +
+  payload, filter builder, retriever), `indexing.py` manifest v2 with per-part sections,
+  `factory.py` (embedder, Qdrant client, `run_index`), `SearchService` dense mode + `close()`,
+  CLI `index` reports both parts, `--explain` shows dense rank.
+- Real run: `make test-model` 5 passed (downloaded bge-small-en-v1.5 into
+  D:\techjays\AI-Engineering\dev-cache\fastembed; nothing in the system temp dir). Real `index`:
+  1,500 × 384 vectors, about 77 s; the second run skips both parts.
+- Observed (hand-run, not evaluation): dense finds sofas for "couch" (BM25: 0 results) and
+  ergonomic mice for "comfortable mouse for long work days"; dense ranks the one-char sibling
+  TR-670 above TR-675 for "tr675 smartwatches" (BM25 ranks TR-675 first); dense returns coffee
+  makers, not insulated travel mugs, for "something to keep coffee hot all morning".
+- Tests: 269 default (+35) + 5 model. Embedder (prefix once, lazy, normalized, errors, LRU),
+  Qdrant (round trip, every filter equals the Python predicate, rewrite), indexing (parts
+  rebuild independently, vanished collection, model/dim change), service dense (ranks, latency,
+  cache, SKU/stopword never embed, close), CLI on-disk pipeline in both modes with filters.
+- `make lint test`: ruff + format + mypy strict clean; 269 passed. `make test-model`: 5 passed.
 
 ## Open issues
 - Known BM25 artifact: the brand code `OAK` collides with the material "oak" because SKUs are

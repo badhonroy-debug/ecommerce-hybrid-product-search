@@ -142,6 +142,43 @@ A test keeps `.env.example` and `Settings` in sync.
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
 
+## D-019 Phase 4: dense retrieval (fastembed + local Qdrant) (2026-11-20)
+Verified in the installed versions (fastembed 0.9.1, qdrant-client 1.20.0) before coding:
+- `TextEmbedding.__init__` **downloads the model even with `lazy_load=True`** (that flag only delays
+  the ONNX session). So `FastEmbedEmbedder` constructs `TextEmbedding` on the first embed call:
+  bm25-only runs and every default test never download. `cache_dir` is always passed explicitly;
+  a model test confirms the files land in FASTEMBED_CACHE_PATH and nothing goes to the system temp dir.
+- For bge-small-en-v1.5, `query_embed(x) == embed(x)`: confirmed against the real model by a
+  `model` test. We call `embed()` for queries and documents and add EMBED_QUERY_PREFIX ourselves,
+  exactly once (never if the text already starts with it), so no double prefix is possible.
+- fastembed output is already L2-normalized; we normalize again (float32, read-only arrays).
+- Qdrant point ids must be int/UUID: the point id is the catalog position and `product_id` lives
+  in the payload. Payload: product_id, brand, category, subcategory, price, in_stock, rating.
+- **Local Qdrant ignores payload indexes** (it warns: "Payload indexes have no effect in the local
+  Qdrant"). They are still created (SPEC §8; needed if this moves to server Qdrant), with that one
+  warning suppressed. Filtering happens in Qdrant's payload filter, before the top-k cut. A test
+  checks that every filter returns exactly the set the Python predicate selects.
+- Embed text = "{title} | {brand} | {category} > {subcategory} | {key attributes} | {description}".
+  Key attributes are "name: value", bool attributes appear by name only when true, and the model
+  number is left out (it's in the title).
+- Dense mode embeds the cleaned query **without** fuzzy brand corrections, as a pure dense baseline
+  (corrections only feed BM25). Stopword-only queries return nothing in every mode, because
+  embedding "the and of" would return arbitrary products. The exact-SKU fast path never embeds.
+- Query cache: `CachedEmbedder` LRU, size 1000 (SPEC §8). Documents are not cached.
+- Manifest v2 has **per-part sections** (`bm25`, `dense`), so changing the embedding model rebuilds
+  only the dense part and changing BM25 boosts rebuilds only the corpus. The dense section holds
+  model, dim, `document_version`, collection. The query prefix is informational only (it affects
+  queries, not stored vectors). Loading also checks the Qdrant point count against the catalog.
+- **Local Qdrant holds a file lock**: the CLI closes it after each command (`SearchService` is a
+  context manager), and a lock conflict raises RETRIEVER_FAILED with a hint.
+- Test safety net: an autouse fixture replaces `factory.build_embedder` with `FakeEmbedder` in
+  every non-`model` test, in addition to the network block.
+- Windows: huggingface_hub can't symlink without Developer Mode, so it copies files and warns
+  each download. Harmless, so the warning is silenced via HF_HUB_DISABLE_SYMLINKS_WARNING.
+- Measured (this machine): full dense index of 1,500 products ≈ 77 s wall time, mostly embedding.
+  Per query when warm: embed ≈ 7 ms, Qdrant ≈ 5 ms, cache hit ≈ 0.02 ms. The first query in a
+  process pays ≈ 250-280 ms of model load; every one-shot CLI search pays it.
+
 ## D-018 Phase 3: BM25 retrieval, query analysis, index (2026-11-20)
 - **BM25 document** = title × BM25_TITLE_BOOST + brand × BM25_BRAND_BOOST + SKU + category +
   subcategory + attribute values (booleans excluded) + tags + description, all through the SPEC §6

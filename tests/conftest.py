@@ -72,6 +72,21 @@ def _block_network(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPat
 
 
 @pytest.fixture(autouse=True)
+def _fake_embedder_in_factory(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Default tests never build a real fastembed model, even via factory.py (CLI paths)."""
+    if request.node.get_closest_marker("model") or request.node.get_closest_marker("live"):
+        return
+    from tests.fakes import FakeEmbedder
+
+    def fake_build_embedder(settings: Settings) -> FakeEmbedder:
+        return FakeEmbedder(dim=settings.embedding_dim, query_prefix=settings.embed_query_prefix)
+
+    monkeypatch.setattr("shopsearch.factory.build_embedder", fake_build_embedder)
+
+
+@pytest.fixture(autouse=True)
 def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)

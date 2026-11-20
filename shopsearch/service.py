@@ -25,10 +25,10 @@ from shopsearch.data.golden import (
     split_counts,
 )
 from shopsearch.data.golden_check import GoldenCheckReport, check_golden
-from shopsearch.data.loader import file_sha256, load_catalog, write_jsonl
+from shopsearch.data.loader import load_catalog, write_jsonl
 from shopsearch.errors import InvalidFilterError, InvalidTopKError, ModeNotAvailableError
-from shopsearch.indexing import IndexReport, build_index
-from shopsearch.interfaces import LexicalRetriever
+from shopsearch.indexing import IndexReport
+from shopsearch.interfaces import DenseRetriever, Embedder, LexicalRetriever
 from shopsearch.models import (
     Explanation,
     MatchType,
@@ -47,7 +47,7 @@ from shopsearch.text.query_analyzer import QueryAnalyzer
 # Modes this build can serve; the others arrive in later phases (SPEC §18).
 AVAILABLE_MODES: dict[SearchMode, str | None] = {
     SearchMode.BM25: None,
-    SearchMode.DENSE: "phase 4",
+    SearchMode.DENSE: None,
     SearchMode.HYBRID: "phase 5",
     SearchMode.HYBRID_RERANK: "phase 6",
 }
@@ -64,6 +64,9 @@ class SearchService:
         products: Sequence[Product],
         analyzer: QueryAnalyzer,
         lexical: LexicalRetriever,
+        *,
+        embedder: Embedder | None = None,
+        dense: DenseRetriever | None = None,
     ) -> None:
         self.settings = settings
         self.products = list(products)
@@ -73,12 +76,33 @@ class SearchService:
         self._categories = sorted({p.category for p in self.products})
         self._analyzer = analyzer
         self._lexical = lexical
+        self._embedder = embedder
+        self._dense = dense
+
+    # -- lifecycle (the local Qdrant client holds a file lock)
+    def close(self) -> None:
+        for component in (self._dense, self._embedder, self._lexical):
+            close = getattr(component, "close", None)
+            if callable(close):
+                close()
+
+    def __enter__(self) -> SearchService:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
 
     def product(self, product_id: str) -> Product | None:
         return self._by_id.get(product_id)
 
     def _hit(
-        self, product: Product, score: float, bm25_rank: int | None, explain: bool
+        self,
+        product: Product,
+        score: float,
+        *,
+        bm25_rank: int | None = None,
+        dense_rank: int | None = None,
+        explain: bool = False,
     ) -> SearchHit:
         return SearchHit(
             product_id=product.product_id,
@@ -89,17 +113,28 @@ class SearchService:
             in_stock=product.in_stock,
             final_score=score,
             bm25_rank=bm25_rank,
-            explanation=Explanation(bm25_rank=bm25_rank) if explain else None,
+            dense_rank=dense_rank,
+            explanation=(
+                Explanation(bm25_rank=bm25_rank, dense_rank=dense_rank) if explain else None
+            ),
         )
+
+    def _check_mode(self, mode: SearchMode) -> None:
+        phase = AVAILABLE_MODES[mode]
+        if phase is not None:
+            raise ModeNotAvailableError(
+                f"Mode {mode.value!r} is not implemented yet (arrives in {phase}).",
+                hint="use --mode bm25 or --mode dense",
+            )
+        if mode is SearchMode.DENSE and (self._embedder is None or self._dense is None):
+            raise ModeNotAvailableError(
+                "Dense mode needs an embedder and a dense index, and none were loaded.",
+                hint="run `uv run shopsearch index`",
+            )
 
     def search(self, request: SearchRequest) -> SearchResult:
         started = time.perf_counter()
-        phase = AVAILABLE_MODES[request.mode]
-        if phase is not None:
-            raise ModeNotAvailableError(
-                f"Mode {request.mode.value!r} is not implemented yet (arrives in {phase}).",
-                hint="use --mode bm25",
-            )
+        self._check_mode(request.mode)
         top_k = request.top_k or self.settings.top_k
         if top_k > self.settings.max_top_k:
             raise InvalidTopKError(
@@ -117,13 +152,13 @@ class SearchService:
         if analysis.sku is not None:
             product = self._by_sku.get(analysis.sku)
             if product is not None:
-                hits = []
+                sku_hits = []
                 if product_matches(product, filters):
-                    hits = [self._hit(product, 1.0, None, request.explain)]
+                    sku_hits = [self._hit(product, 1.0, explain=request.explain)]
                 else:
                     notices.append(f"SKU {analysis.sku} exists but is excluded by your filters")
                 return SearchResult(
-                    hits=hits,
+                    hits=sku_hits,
                     mode=request.mode,
                     match_type=MatchType.EXACT_SKU,
                     notices=notices,
@@ -132,17 +167,35 @@ class SearchService:
                 )
             notices.append(f"SKU {analysis.sku} not found, showing similar results")
 
+        limit = self.settings.candidates_per_retriever
+        hits: list[SearchHit] = []
         if not analysis.bm25_tokens:
+            # nothing searchable: an embedding of "the and of" would return arbitrary products
             notices.append("query has no searchable terms (only stopwords)")
-        bm25_started = time.perf_counter()
-        candidates = self._lexical.retrieve(
-            analysis.bm25_tokens, filters, self.settings.candidates_per_retriever
-        )
-        latency["bm25"] = _ms(bm25_started)
-        hits = [
-            self._hit(self._by_id[c.product_id], c.score, c.rank, request.explain)
-            for c in candidates[:top_k]
-        ]
+        elif request.mode is SearchMode.BM25:
+            stage = time.perf_counter()
+            candidates = self._lexical.retrieve(analysis.bm25_tokens, filters, limit)
+            latency["bm25"] = _ms(stage)
+            hits = [
+                self._hit(self._by_id[c.product_id], c.score, bm25_rank=c.rank,
+                          explain=request.explain)
+                for c in candidates[:top_k]
+            ]  # fmt: skip
+        else:  # DENSE (availability checked by _check_mode)
+            embedder, dense = self._embedder, self._dense
+            if embedder is None or dense is None:  # pragma: no cover - guarded above
+                raise ModeNotAvailableError("dense components missing")
+            stage = time.perf_counter()
+            vector = embedder.embed_query(analysis.cleaned)
+            latency["embed"] = _ms(stage)
+            stage = time.perf_counter()
+            candidates = dense.retrieve(vector, filters, limit)
+            latency["dense"] = _ms(stage)
+            hits = [
+                self._hit(self._by_id[c.product_id], c.score, dense_rank=c.rank,
+                          explain=request.explain)
+                for c in candidates[:top_k]
+            ]  # fmt: skip
         if not hits:
             notices.append("no matching products")
         return SearchResult(
@@ -202,8 +255,10 @@ def open_search_service(settings: Settings) -> SearchService:
 
 
 def build_search_index(settings: Settings, *, rebuild: bool = False) -> IndexReport:
-    products = load_catalog(settings.catalog_path)
-    return build_index(settings, products, file_sha256(settings.catalog_path), rebuild=rebuild)
+    """Build the BM25 corpus and the dense Qdrant collection (each only if stale)."""
+    from shopsearch.factory import run_index  # lazy: factory imports this module
+
+    return run_index(settings, rebuild=rebuild)
 
 
 @dataclass(frozen=True)
