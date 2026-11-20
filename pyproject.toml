@@ -1,0 +1,77 @@
+[project]
+name = "shopsearch"
+version = "0.1.0"
+description = "E-commerce hybrid product search POC: BM25 + dense retrieval, RRF fusion, cross-encoder/Cohere reranking."
+authors = [
+    { name = "Badhon Roy", email = "badhon.roy@techjays.com" }
+]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "cohere>=7.3.2",
+    "fastapi>=0.165.0",
+    "fastembed>=0.9.1",
+    "numpy>=2.5.5",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "pyyaml>=6.0.3",
+    "qdrant-client>=1.20.0",
+    "rank-bm25>=0.2.2",
+    "rapidfuzz>=3.14.6",
+    "rich>=15.0.0",
+    "typer>=0.29.2",
+    "uvicorn>=0.54.0",
+]
+
+[project.scripts]
+shopsearch = "shopsearch.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8.24,<0.9.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "shopsearch"
+module-root = ""
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["data", "indexes", ".pytest_tmp"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PTH", "S", "C4", "PT"]
+ignore = []
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+files = ["shopsearch", "tests"]
+plugins = ["pydantic.mypy"]
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = "shopsearch.*"
+strict = true
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# basetemp inside the repo (gitignored): FASTEMBED_CACHE_PATH may never be under the system temp dir.
+addopts = "-ra --strict-markers -m 'not model and not live' --basetemp=.pytest_tmp"
+markers = [
+    "model: downloads/loads real fastembed models into FASTEMBED_CACHE_PATH (make test-model)",
+    "live: calls the real Cohere API; hard budget of 20 calls (make test-live)",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261113",
+]

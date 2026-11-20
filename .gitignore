@@ -1,0 +1,29 @@
+# secrets — only .env.example is committed
+.env
+.env.*
+!.env.example
+
+# python / tooling
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.pytest_tmp/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# indexes and caches (rebuilt locally)
+indexes/
+.cache/
+.live_budget.json
+
+# editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
