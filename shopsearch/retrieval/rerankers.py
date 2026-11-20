@@ -69,6 +69,35 @@ class NoopReranker:
         return [float(len(products) - i) for i in range(len(products))]
 
 
+# ------------------------------------------------------------------ in-process memo
+class MemoReranker:
+    """Memoizes (query, product ids) -> scores in memory.
+
+    Evaluation re-runs identical candidate lists across ablations; this avoids recomputing them.
+    Latency of memo hits is ~0, so evaluation reports latency only from first computations.
+    """
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.name = str(getattr(inner, "name", "memo"))
+        self._memo: dict[tuple[str, tuple[str, ...]], list[float]] = {}
+        self.hits = 0
+
+    def load(self) -> None:
+        load = getattr(self.inner, "load", None)
+        if callable(load):
+            load()
+
+    def rerank(self, query: str, products: Sequence[Product]) -> list[float]:
+        key = (query, tuple(p.product_id for p in products))
+        if key in self._memo:
+            self.hits += 1
+            return list(self._memo[key])
+        scores: list[float] = list(self.inner.rerank(query, products))
+        self._memo[key] = scores
+        return list(scores)
+
+
 # ------------------------------------------------------------------ local cross-encoder
 class _CrossEncoderModel(Protocol):
     def rerank(
@@ -199,6 +228,9 @@ class CohereReranker:
         client_factory: Callable[[], _CohereClient] | None = None,
         sleep: Callable[[float], None] = time.sleep,
         max_retries: int = COHERE_MAX_RETRIES,
+        backoff_base_s: float = COHERE_BACKOFF_BASE_S,
+        min_interval_s: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if not api_key:
             raise ValueError("api_key required")
@@ -211,6 +243,10 @@ class CohereReranker:
         self._client: _CohereClient | None = None
         self._sleep = sleep
         self._max_retries = max_retries
+        self._backoff_base = backoff_base_s
+        self._min_interval = min_interval_s  # throttle between real calls (trial rate limits)
+        self._clock = clock
+        self._last_call: float | None = None
         self.api_calls = 0  # real HTTP attempts (for budgets and tests)
 
     @staticmethod
@@ -233,6 +269,11 @@ class CohereReranker:
             self._client = self._factory()
         attempt = 0
         while True:
+            if self._min_interval and self._last_call is not None:
+                wait = self._last_call + self._min_interval - self._clock()
+                if wait > 0:
+                    self._sleep(wait)
+            self._last_call = self._clock()
             self.api_calls += 1
             try:
                 response = self._client.rerank(
@@ -253,7 +294,7 @@ class CohereReranker:
                         f"Cohere rerank failed after {attempt + 1} attempt(s): "
                         f"{type(exc).__name__}: {exc}"
                     ) from exc
-                delay = COHERE_BACKOFF_BASE_S * (2**attempt) * (1 + random.random() * 0.25)  # noqa: S311
+                delay = self._backoff_base * (2**attempt) * (1 + random.random() * 0.25)  # noqa: S311
                 self._sleep(delay)
                 attempt += 1
         scores = [0.0] * len(docs)

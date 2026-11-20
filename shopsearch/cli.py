@@ -265,6 +265,73 @@ def compare(
         )
 
 
+@app.command("eval")
+def evaluate(
+    split: Annotated[
+        str, typer.Option("--split", help="dev (tuning) or test (final, once).")
+    ] = "dev",
+    compare: Annotated[
+        bool, typer.Option("--compare", help="dev: run ablations and choose the final config.")
+    ] = False,
+    reranker: Annotated[
+        RerankProvider | None,
+        typer.Option("--reranker", help="Only this reranker (default: local + cohere if keyed)."),
+    ] = None,
+    cohere_rpm: Annotated[
+        float, typer.Option("--cohere-rpm", min=0, help="Cohere calls per minute (trial limits).")
+    ] = 9.0,
+    report: Annotated[
+        bool, typer.Option("--report", help="Only re-render docs/EVALUATION.md from saved results.")
+    ] = False,
+) -> None:
+    """Evaluate on the golden set (SPEC §14). Tuning happens on dev only."""
+    if report:
+        console.print(f"Wrote {service.write_eval_report()}")
+        return
+    if split not in ("dev", "test"):
+        raise typer.BadParameter("--split must be dev or test")
+    if split == "test" and compare:
+        console.print("[yellow]Note:[/] ablations run on dev only; test runs the final config.")
+    rerankers = None if reranker is None else [reranker]
+    summary = service.run_evaluation(
+        _settings(), split=split, compare=compare, rerankers=rerankers, cohere_rpm=cohere_rpm,
+        progress=lambda msg: err_console.print(f"[dim]{escape(msg)}[/]"),
+    )  # fmt: skip
+    table = Table("run", "ndcg@10", "hit@1", "mrr@10", "recall@50", "not reranked", "cohere calls",
+                  "s", title=f"{split} split")  # fmt: skip
+    for run in summary.runs:
+        o = run["overall"]
+        fallbacks = "-" if run["not_reranked"] is None else str(run["not_reranked"])
+        table.add_row(
+            escape(run["name"]),
+            f"{o['ndcg@10']:.3f}",
+            f"{o['hit@1']:.3f}",
+            f"{o['mrr@10']:.3f}",
+            f"{o['recall@50']:.3f}",
+            fallbacks,
+            str(run["cohere_api_calls"]),
+            f"{run['seconds']:.0f}",
+        )
+    console.print(table)
+    for decision in summary.decisions:
+        console.print(
+            f"  {decision['knob']}: chose {decision['chosen']!r} ({escape(decision['reason'])})",
+            highlight=False,
+        )
+    if summary.final_config is not None:
+        final = summary.final_config
+        console.print(
+            f"Final overrides: {final['overrides'] or 'defaults'}; "
+            f"thresholds: {final['thresholds']}",
+            highlight=False,
+        )
+    console.print(f"Cohere API calls: {summary.cohere_api_calls}")
+    for path in summary.written:
+        console.print(f"Wrote {path}")
+    if summary.written:
+        console.print(f"Wrote {service.write_eval_report()}")
+
+
 golden_app = typer.Typer(help="Golden query set tools.", no_args_is_help=True)
 app.add_typer(golden_app, name="golden")
 

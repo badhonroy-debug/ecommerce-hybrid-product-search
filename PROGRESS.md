@@ -9,7 +9,7 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [x] Phase 4 — Dense retriever (fastembed + Qdrant local) + `--mode dense`
 - [x] Phase 5 — Fusion (rrf, weighted_rrf, convex) + `--mode hybrid` + `--explain` + `compare`
 - [x] Phase 6 — Rerankers (local, Cohere, noop, fallback) + `--mode hybrid_rerank`
-- [ ] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
+- [x] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
 - [ ] Phase 8 — FastAPI layer + demo page at `/ui` (scope added 2026-11-20, D-020)
 - [ ] Phase 9 — (Optional) Framework parity: LangChain, LlamaIndex
 
@@ -54,6 +54,9 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - `make lint test`: clean; 148 passed. `golden check`: 1 error, 4 warnings, 17 info (exit 1).
 
 ## Deviations
+- Phase 7: evaluation-only settings (Cohere throttle 9 rpm + 5×5 s-base backoff, service rerank
+  timeout 900 s) and memoized local reranking (D-023); `eval --report` and `--cohere-rpm` options
+  added to the SPEC §13 CLI.
 - Phase 6: Cohere cache key = (model, doc format, query, exact document texts) instead of
   (query, filters, candidate ids) (D-022); new setting COHERE_CACHE_PATH; new SearchResult.reranker
   field; a missing Cohere key is a user error, not a silent fallback.
@@ -149,9 +152,30 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   reranks, filters respected.
 - `make lint test`: ruff + format + mypy strict clean; 331 passed.
 
+## Phase 7 — done (2026-11-20)
+- `evaluation/metrics.py` (Hit/MRR/graded NDCG/Recall, percentiles), `evaluation/run_eval.py`
+  (runs, zero-result threshold tuning, one-knob-at-a-time selection, dev/test orchestration),
+  `evaluation/results.py` (JSON + frozen final_config with sha guards), `evaluation/report.py`
+  (generated tables between markers), `factory.EvalWorkbench` (shared components, BM25 re-tokenized
+  per config, memoized local reranker, throttled Cohere), `service.run_evaluation`, CLI
+  `eval [--split dev|test] [--compare] [--reranker] [--cohere-rpm] [--report]`. Cohere reranker
+  gained a throttle and configurable backoff; SearchService gained `owns_components`.
+- Real runs: dev with ablations (152 Cohere calls, 0 fallbacks) → final config `convex +
+  stemming`; test once (53 Cohere calls, 0 fallbacks). docs/EVALUATION.md (generated tables +
+  hand-written analysis) and README findings written.
+- **Test result:** NDCG@10 bm25 0.771 · dense 0.855 · hybrid RRF 0.866 · convex 0.852 · + local
+  rerank 0.896 · + Cohere rerank **0.925** (Hit@1 0.980). The dev-chosen convex fusion reversed on
+  test; reported honestly, config unchanged (D-023).
+- Tests: 350 default (+19): metrics with hand-computed values; runner records, the exact-SKU
+  "not a fallback" rule, per-type and latency aggregation; threshold tuning; selection rule;
+  test-run overrides; final-config guards; JSON + report rendering preserving hand-written text.
+  A test caught a fallback-count bug before any results were used (D-023).
+- `make lint test`: ruff + format + mypy strict clean; 350 passed.
+
 ## Open issues
-- Local reranking costs ≈ 0.55-1.1 s per query for 25 candidates on this CPU (D-022); evaluate the
-  quality/latency trade-off with the RERANK_CANDIDATES ablation in phase 7.
+- Local reranking costs ≈ 580 ms p50 per query for 25 candidates on this CPU (D-022, EVALUATION §6).
+- Evaluation recommendation: RRF should be the default fusion (convex did not generalize). Changing
+  FUSION_METHOD for the API/demo is your call; the evaluated "final config" stays as recorded.
 - Known BM25 artifact: the brand code `OAK` collides with the material "oak" because SKUs are
   indexed (D-018). Mild; measurable in phase 7.
 - `stats` command deferred to the API phase (D-018).

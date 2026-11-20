@@ -124,6 +124,14 @@ class LiveBudgetExceededError(_UserError):
     code = "LIVE_BUDGET_EXCEEDED"
 
 
+class EvalConfigMissingError(_UserError):
+    code = "EVAL_CONFIG_MISSING"
+
+
+class EvalConfigMismatchError(_UserError):
+    code = "EVAL_CONFIG_MISMATCH"
+
+
 class ModelLoadError(AppError):
     code = "MODEL_LOAD_FAILED"
 

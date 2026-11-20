@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -27,7 +28,7 @@ from shopsearch.data.golden import (
     split_counts,
 )
 from shopsearch.data.golden_check import GoldenCheckReport, check_golden
-from shopsearch.data.loader import load_catalog, write_jsonl
+from shopsearch.data.loader import file_sha256, load_catalog, load_golden, write_jsonl
 from shopsearch.errors import (
     AppError,
     CohereKeyMissingError,
@@ -95,8 +96,10 @@ class SearchService:
         embedder: Embedder | None = None,
         dense: DenseRetriever | None = None,
         rerankers: Mapping[RerankProvider, Reranker] | None = None,
+        owns_components: bool = True,
     ) -> None:
         self.settings = settings
+        self._owns_components = owns_components  # False: shared parts (evaluation workbench)
         self.products = list(products)
         self._by_id = {p.product_id: p for p in self.products}
         self._by_sku = {p.sku: p for p in self.products}
@@ -114,6 +117,8 @@ class SearchService:
         if self._executor is not None:
             self._executor.shutdown(wait=False, cancel_futures=True)
             self._executor = None
+        if not self._owns_components:
+            return
         for component in (self._dense, self._embedder, self._lexical, *self._rerankers.values()):
             close = getattr(component, "close", None)
             if callable(close):
@@ -478,6 +483,97 @@ def generate_data(
         queries_by_type=split_counts(golden.queries),
         skipped_queries=golden.skipped,
     )
+
+
+@dataclass(frozen=True)
+class EvalSummary:
+    split: str
+    runs: list[dict[str, Any]]
+    decisions: list[dict[str, Any]]
+    final_config: dict[str, Any] | None
+    written: list[Path]
+    cohere_api_calls: int
+
+
+EVAL_SERVICE_TIMEOUT_S = 900.0  # throttled Cohere waits happen inside rerank(); see D-023
+
+
+def run_evaluation(
+    settings: Settings,
+    *,
+    split: str,
+    compare: bool,
+    rerankers: Sequence[RerankProvider] | None = None,
+    cohere_rpm: float = 9.0,
+    out_dir: Path = Path("docs/eval"),
+    progress: Callable[[str], None] = lambda _: None,
+) -> EvalSummary:
+    """dev + --compare: ablations and final-config selection. test: frozen config, once."""
+    from shopsearch.evaluation import results as res  # lazy: keeps CLI start-up light
+    from shopsearch.evaluation.run_eval import evaluate_dev, evaluate_test, main_specs, run_spec
+    from shopsearch.factory import EvalWorkbench
+
+    has_key = bool(settings.cohere_api_key and settings.cohere_api_key.get_secret_value())
+    providers = list(rerankers) if rerankers is not None else (
+        [RerankProvider.LOCAL] + ([RerankProvider.COHERE] if has_key else [])
+    )  # fmt: skip
+    if RerankProvider.COHERE in providers and not has_key:
+        raise CohereKeyMissingError(
+            "Cohere evaluation needs COHERE_API_KEY.", hint="omit --reranker cohere"
+        )
+    providers = [p for p in providers if p is not RerankProvider.NONE]
+
+    workbench = EvalWorkbench(settings, rerankers=providers, cohere_rpm=cohere_rpm)
+    try:
+        product_ids = {p.product_id for p in workbench.products}
+        golden = [q for q in load_golden(settings.golden_path, product_ids) if q.split == split]
+        golden_sha = file_sha256(settings.golden_path)
+        meta = res.metadata(settings, workbench.catalog_sha, golden_sha)
+        base = settings.model_copy(update={"rerank_timeout_s": EVAL_SERVICE_TIMEOUT_S})
+        progress(f"{len(golden)} {split} queries; rerankers: {[p.value for p in providers]}")
+        calls_before = workbench.cohere_api_calls()
+
+        if split == "dev" and compare:
+            outcome = evaluate_dev(workbench, base, golden, providers, progress=progress)
+            written = res.write_dev(out_dir, outcome, meta)
+            dev = res.read_results(out_dir, res.DEV_FILE) or {}
+            return EvalSummary(
+                split, dev.get("runs", []) + dev.get("final_runs", []), dev.get("decisions", []),
+                dev.get("final_config"), written, workbench.cohere_api_calls() - calls_before,
+            )  # fmt: skip
+        if split == "test":
+            final = res.read_final_config(out_dir, workbench.catalog_sha, golden_sha)
+            runs = evaluate_test(
+                workbench, base, golden, providers, final["overrides"], progress=progress
+            )
+            written = [res.write_test(out_dir, runs, final, meta)]
+            test = res.read_results(out_dir, res.TEST_FILE) or {}
+            return EvalSummary(split, test.get("runs", []), [], final, written,
+                               workbench.cohere_api_calls() - calls_before)  # fmt: skip
+        # dev without --compare: the current settings, main modes only, nothing written
+        from shopsearch.evaluation.run_eval import run_to_json
+
+        run_dicts = [
+            run_to_json(run_spec(workbench, base, spec, golden, progress=progress))
+            for spec in main_specs({}, providers)
+        ]
+        return EvalSummary(
+            split, run_dicts, [], None, [], workbench.cohere_api_calls() - calls_before
+        )
+    finally:
+        workbench.close()
+
+
+def write_eval_report(
+    out_dir: Path = Path("docs/eval"), report: Path = Path("docs/EVALUATION.md")
+) -> Path:
+    from shopsearch.evaluation import report as rep
+    from shopsearch.evaluation import results as res
+
+    dev = res.read_results(out_dir, res.DEV_FILE)
+    test = res.read_results(out_dir, res.TEST_FILE)
+    rep.update_report(report, rep.render(dev, test))
+    return report
 
 
 def check_golden_set(settings: Settings) -> GoldenCheckReport:

@@ -19,16 +19,18 @@ from shopsearch.indexing import (
     check_dense_index,
     load_bm25_tokens,
     qdrant_path,
+    tokenization_config,
 )
 from shopsearch.interfaces import DenseRetriever, Embedder, Reranker
 from shopsearch.models import Product, RerankProvider
-from shopsearch.retrieval.bm25_retriever import BM25Retriever
+from shopsearch.retrieval.bm25_retriever import BM25Retriever, TokenizationConfig, document_tokens
 from shopsearch.retrieval.dense_retriever import QdrantDenseRetriever
 from shopsearch.retrieval.embedder import CachedEmbedder, FastEmbedEmbedder
 from shopsearch.retrieval.rerankers import (
     CohereCache,
     CohereReranker,
     LocalCrossEncoderReranker,
+    MemoReranker,
     NoopReranker,
 )
 from shopsearch.service import SearchService
@@ -121,13 +123,15 @@ def build_search_service(
     embedder: Embedder | None = None,
     dense: DenseRetriever | None = None,
     rerankers: Mapping[RerankProvider, Reranker] | None = None,
+    owns_components: bool = True,
 ) -> SearchService:
     """Wire a service from in-memory parts (used by tests and evaluation ablations)."""
     lexical = build_bm25_retriever(settings, products, doc_tokens)
     analyzer = build_query_analyzer(settings, products, lexical.vocabulary)
     return SearchService(
-        settings, products, analyzer, lexical, embedder=embedder, dense=dense, rerankers=rerankers
-    )
+        settings, products, analyzer, lexical, embedder=embedder, dense=dense,
+        rerankers=rerankers, owns_components=owns_components,
+    )  # fmt: skip
 
 
 def run_index(settings: Settings, *, rebuild: bool = False) -> IndexReport:
@@ -144,6 +148,102 @@ def run_index(settings: Settings, *, rebuild: bool = False) -> IndexReport:
         )
     finally:
         client.close()
+
+
+class EvalWorkbench:
+    """Builds evaluation services that share one Qdrant client, embedders and rerankers.
+
+    * BM25 token lists are rebuilt in memory per tokenization config (stemming/boost ablations).
+    * One embedder per query prefix (prefix ablation), each with its own LRU cache.
+    * The local reranker is memoized (identical candidate lists across runs are scored once).
+    * Cohere rerankers (one per doc format) are throttled to ``cohere_rpm`` with long backoff,
+      because trial keys are rate-limited per minute; every result goes to the disk cache.
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        rerankers: Sequence[RerankProvider],
+        cohere_rpm: float,
+    ) -> None:
+        self.base = settings
+        self.products = load_catalog(settings.catalog_path)
+        self.catalog_sha = file_sha256(settings.catalog_path)
+        load_bm25_tokens(settings, self.products, self.catalog_sha)  # index must be fresh
+        self._client = open_qdrant(settings)
+        try:
+            check_dense_index(settings, self._client, self.products, self.catalog_sha)
+        except Exception:
+            self._client.close()
+            raise
+        self._tokens: dict[TokenizationConfig, list[list[str]]] = {}
+        self._embedders: dict[str, Embedder] = {}
+        self._local = (
+            MemoReranker(build_local_reranker(settings))
+            if RerankProvider.LOCAL in rerankers
+            else None
+        )
+        key = settings.cohere_api_key.get_secret_value() if settings.cohere_api_key else ""
+        self._cohere_key = key if RerankProvider.COHERE in rerankers else ""
+        self._cohere: dict[str, CohereReranker] = {}
+        self._interval = 60.0 / cohere_rpm if cohere_rpm > 0 else 0.0
+
+    @property
+    def has_cohere(self) -> bool:
+        return bool(self._cohere_key)
+
+    def _tokens_for(self, settings: Settings) -> list[list[str]]:
+        config = tokenization_config(settings)
+        if config not in self._tokens:
+            self._tokens[config] = [document_tokens(p, config) for p in self.products]
+        return self._tokens[config]
+
+    def _embedder_for(self, settings: Settings) -> Embedder:
+        prefix = settings.embed_query_prefix
+        if prefix not in self._embedders:
+            self._embedders[prefix] = CachedEmbedder(
+                build_embedder(settings), size=QUERY_CACHE_SIZE
+            )
+        return self._embedders[prefix]
+
+    def _cohere_for(self, settings: Settings) -> CohereReranker:
+        fmt = settings.cohere_doc_format
+        if fmt not in self._cohere:
+            self._cohere[fmt] = CohereReranker(
+                self._cohere_key,
+                model=settings.cohere_rerank_model,
+                doc_format=fmt,
+                timeout_s=self.base.rerank_timeout_s,
+                max_doc_tokens=settings.rerank_max_doc_tokens,
+                cache=CohereCache(settings.cohere_cache_path),
+                max_retries=5,
+                backoff_base_s=5.0,  # 5, 10, 20, 40, 80 s: outlasts a per-minute window
+                min_interval_s=self._interval,
+            )
+        return self._cohere[fmt]
+
+    def service(self, settings: Settings) -> SearchService:
+        rerankers: dict[RerankProvider, Reranker] = {RerankProvider.NONE: NoopReranker()}
+        if self._local is not None:
+            rerankers[RerankProvider.LOCAL] = self._local
+        if self._cohere_key:
+            rerankers[RerankProvider.COHERE] = self._cohere_for(settings)
+        return build_search_service(
+            settings,
+            self.products,
+            self._tokens_for(settings),
+            embedder=self._embedder_for(settings),
+            dense=QdrantDenseRetriever(self._client),
+            rerankers=rerankers,
+            owns_components=False,
+        )
+
+    def cohere_api_calls(self) -> int:
+        return sum(r.api_calls for r in self._cohere.values())
+
+    def close(self) -> None:
+        self._client.close()
 
 
 def create_search_service(settings: Settings) -> SearchService:

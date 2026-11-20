@@ -142,6 +142,52 @@ A test keeps `.env.example` and `Settings` in sync.
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
 
+## D-023 Phase 7: evaluation design (2026-11-20)
+- **Metric definitions:** relevant = grade ≥ 1 for Hit@k, MRR@10 and Recall@50; NDCG@10 uses gains
+  2^grade − 1 against the ideal ordering of all labels. Every run asks for the top 50
+  (MAX_TOP_K), so Recall@50 measures candidate generation per retriever and for the fused list,
+  and the other metrics use the top 10. "Overall" = mean over answerable queries; zero-result
+  types are scored separately (D-007). Latency p50/p95 uses linear-interpolation percentiles over
+  the queries where a stage actually ran, after one warm-up query per run.
+- **Selection rule** (dev only, D-008): the deciding run's dev NDCG@10 compares each knob's
+  alternatives one at a time against the defaults. A knob changes only if the gain exceeds 0.005
+  (to avoid chasing noise on ~50 answerable dev queries). Knobs and deciding runs:
+  fusion_method (rrf vs convex) → hybrid; BM25 stemming and title/brand boosts (2/2 vs 1/1) →
+  hybrid (bm25 reported too); RRF_K 20/60/100 → hybrid; query prefix on/off → hybrid (dense
+  reported too); RERANK_CANDIDATES 10/25/50 → hybrid_rerank local; Cohere doc format text/yaml →
+  hybrid_rerank cohere. No joint search over combinations (documented limitation).
+- **Zero-result thresholds:** tuned on dev runs that already use the final configuration,
+  maximizing balanced accuracy = (share of zero-result queries below the threshold + share of
+  answerable queries above it) / 2. Ties go to the lowest threshold. An exact-SKU match counts as
+  +∞ (never abstains); no hits counts as abstaining. Both thresholds go into final_config.json.
+- **Test split:** `eval --split test` loads final_config.json and refuses if it's missing or if the
+  catalog/golden sha256 differ from when it was tuned. It runs bm25, dense, hybrid_rrf,
+  hybrid_convex, hybrid_rerank local and hybrid_rerank cohere with the final overrides. No tuning.
+- **Cohere under a trial key:** the eval workbench throttles real calls (`--cohere-rpm`, default 9)
+  and retries 5× with 5/10/20/40/80 s backoff (CLI search keeps the fast 3× / 0.5 s policy). The
+  service time limit is raised to 900 s *for evaluation only*, because the throttle sleeps inside
+  `rerank()`; otherwise throttled calls would time out into silent fallbacks. Any remaining fallback
+  is counted per run ("not reranked"). Cached calls skip the throttle.
+- **Latency caveats:** the local reranker is memoized across runs (identical candidate lists are
+  scored once), and Cohere latency includes throttle waits or ≈ 0 from the cache, so only
+  first-computation runs give meaningful rerank latency. The report says so.
+- **Bug caught by a test before any results were used:** exact-SKU queries skip reranking by
+  design, but the first version counted them as reranker *fallbacks*. Fixed (the flag is only set
+  when a rerank was attempted); the interrupted first dev run was discarded and re-run, reusing its
+  10 cached Cohere results.
+- Files: `docs/eval/dev_results.json`, `docs/eval/final_config.json`, `docs/eval/test_results.json`
+  (committed); `docs/EVALUATION.md` tables are rendered between markers by `eval --report`, and
+  the hand-written analysis around them is preserved.
+- **Outcome (2026-11-20):** dev selected `fusion_method=convex` (+0.0187) and `bm25_stemming=True`
+  (+0.0054); everything else stayed at its default. Thresholds: local −1.559, Cohere 0.127. The
+  test split ran once. **Convex reversed on test** (0.852 vs RRF 0.866 NDCG@10): its dev gain came
+  from `partial_model`, where dev RRF happened to be weak. This is reported as-is; the configuration
+  was **not** changed after seeing test (that would be tuning on test). Recommendation for any
+  future run: keep RRF as the default and require a larger margin or more data before switching.
+- Cohere usage: 216 real calls in total (1 phase-6 CLI check, 9 in the interrupted dev run, 152 dev,
+  53 test, 1 live test). 0 queries fell back to the fused order; the disk cache holds 215 results,
+  so re-running the evaluation costs no quota.
+
 ## D-022 Phase 6: rerankers, hybrid_rerank, graceful fallback (2026-11-20)
 Verified in the installed versions before coding: fastembed's `TextCrossEncoder.__init__`
 downloads the model even with `lazy_load` (same as TextEmbedding). Cohere (7.3.2) errors are
