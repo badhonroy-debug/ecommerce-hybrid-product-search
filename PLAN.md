@@ -102,8 +102,8 @@ counted against the live-test budget.
 query either way, and eval results are disk-cached). `rerank-v5.0-fast` is the alternative.
 
 ### 2.2 Your settings
-- **A:** `FASTEMBED_CACHE_PATH=D:\dev-cache\fastembed` (I read the `{{...}}` braces as template
-  markers). Goes in your local `.env` only; `.env.example` keeps it as a required placeholder.
+- `FASTEMBED_CACHE_PATH=D:\techjays\AI-Engineering\dev-cache\fastembed` (set by you in `.env`;
+  originally assumed `D:\dev-cache\fastembed`). Goes in your local `.env` only; `.env.example` keeps it as a required placeholder.
 - **Q4: Cohere key** — your message still has the template choice
   `{{I have a trial key / I don't have one yet}}`. Which is it? Without a key, everything still works;
   Cohere eval rows and `live` tests are skipped with a notice. If you have one, put it in `.env`
@@ -246,7 +246,7 @@ Every phase ends with: `make lint test` (real output shown), PROGRESS.md updated
 - Tests (FakeEmbedder + `:memory:`): upsert/search round-trip, every filter respected, cache hits
   don't re-embed, prefix applied exactly once, manifest mismatch error, unchanged hash skips rebuild.
   `model` marker: real bge-small dim = 384, normalized, a semantic sanity query.
-- Verify: `make test-model` (downloads ~67 MB to `D:\dev-cache\fastembed`), real `index` + dense searches.
+- Verify: `make test-model` (downloads ~67 MB to `D:\techjays\AI-Engineering\dev-cache\fastembed`), real `index` + dense searches.
 
 ### Phase 5 — Fusion, `--mode hybrid`, `--explain`, `compare`
 - Tasks: rrf / weighted_rrf / convex, tie-breaking, service hybrid path, Explanation (ranks per list,

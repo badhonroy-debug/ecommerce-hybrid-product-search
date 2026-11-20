@@ -69,7 +69,6 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 ## Open issues
 _None._ Next: phase 3 (BM25 retriever, `index`, `search --mode bm25`). The tokenizer is already
 built (D-015).
-- **`.env`: `FASTEMBED_CACHE_PATH=` is empty** (checked key presence only, never values). Phase 2 ran
-  with it set for the process only. Please set `FASTEMBED_CACHE_PATH=D:\dev-cache\fastembed` in
-  `.env` before phase 4. `COHERE_API_KEY` is present.
+- `.env` resolved: `FASTEMBED_CACHE_PATH=D:\techjays\AI-Engineering\dev-cache\fastembed` loads
+  (verified 2026-11-20; folder is created on first model download in phase 4). `COHERE_API_KEY` present.
 - The scratch venv used for the phase-0 probes lives in my session scratchpad; it is not part of the project.
