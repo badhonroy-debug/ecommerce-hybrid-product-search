@@ -1,0 +1,131 @@
+# Probe queries (docs/DECISIONS.md D-028). NOT part of the golden set (golden-v1 stays frozen)
+# and never used for tuning: they are held-out checks for behaviours the golden set barely
+# covers. Written by hand on 2026-11-26 after the week-3 retrieval review.
+#
+# kind: zero_result | negation | price
+#   zero_result: nothing in the catalog fits. hard: true = shares words with catalog products.
+#   negation:    the shopper says what they do NOT want; labels describe what fits instead.
+#   price:       a price/stock constraint in the query text. `constraint` is the expected
+#                filter, stated independently of the parser; every labelled product meets it.
+# labels: same rule syntax as data/golden_handwritten.yaml ({grade, where}).
+#
+# Validate with: uv run shopsearch golden probes
+
+# ---------------------------------------------------------------- zero_result, clear (15)
+- {id: p-zero-01, query: electric guitar amplifier, kind: zero_result}
+- {id: p-zero-02, query: lawn sprinkler, kind: zero_result}
+- {id: p-zero-03, query: bicycle helmet, kind: zero_result}
+- {id: p-zero-04, query: car seat covers, kind: zero_result}
+- {id: p-zero-05, query: crystal wine glasses, kind: zero_result}
+- {id: p-zero-06, query: board game for kids, kind: zero_result}
+- {id: p-zero-07, query: oil paint brushes, kind: zero_result}
+- {id: p-zero-08, query: cordless power drill, kind: zero_result}
+- {id: p-zero-09, query: christmas tree lights, kind: zero_result}
+- {id: p-zero-10, query: hamster cage, kind: zero_result}
+- {id: p-zero-11, query: contact lens solution, kind: zero_result}
+- {id: p-zero-12, query: tennis racket, kind: zero_result}
+- {id: p-zero-13, query: kayak paddle, kind: zero_result}
+- {id: p-zero-14, query: golf balls, kind: zero_result}
+- {id: p-zero-15, query: sewing machine, kind: zero_result}
+
+# ---------------------------------------------------------------- zero_result, hard (15)
+- {id: p-zero-16, query: wireless doorbell camera, kind: zero_result, hard: true}
+- {id: p-zero-17, query: coffee table with storage, kind: zero_result, hard: true}
+- {id: p-zero-18, query: waterproof phone case, kind: zero_result, hard: true}
+- {id: p-zero-19, query: insulated lunch box, kind: zero_result, hard: true}
+- {id: p-zero-20, query: leather wallet, kind: zero_result, hard: true}
+- {id: p-zero-21, query: usb flash drive, kind: zero_result, hard: true}
+- {id: p-zero-22, query: mechanical pencil, kind: zero_result, hard: true}
+- {id: p-zero-23, query: memory foam pillow, kind: zero_result, hard: true}
+- {id: p-zero-24, query: stainless steel cookware set, kind: zero_result, hard: true}
+- {id: p-zero-25, query: portable air conditioner, kind: zero_result, hard: true}
+- {id: p-zero-26, query: merino wool beanie, kind: zero_result, hard: true}
+- {id: p-zero-27, query: cotton bed sheets, kind: zero_result, hard: true}
+- {id: p-zero-28, query: electric scooter, kind: zero_result, hard: true}
+- {id: p-zero-29, query: universal travel adapter plug, kind: zero_result, hard: true}
+- {id: p-zero-30, query: hiking trekking poles, kind: zero_result, hard: true}
+
+# ---------------------------------------------------------------- negation (6)
+- id: p-neg-01
+  query: headphones that are not wireless
+  kind: negation
+  labels:
+    - {grade: 2, where: {subcategory: headphones, attributes.wireless: false}}
+
+- id: p-neg-02
+  query: desk I can use without sitting down
+  kind: negation
+  labels:
+    - {grade: 2, where: {subcategory: desks, attributes.standing: true}}
+
+- id: p-neg-03
+  query: keyboard that is not mechanical
+  kind: negation
+  labels:
+    - {grade: 2, where: {subcategory: keyboards, attributes.mechanical: false}}
+
+- id: p-neg-04
+  query: moisturizer with no added fragrance
+  kind: negation
+  labels:
+    - {grade: 2, where: {subcategory: moisturizers, attributes.fragrance_free: true}}
+    - {grade: 1, where: {subcategory: moisturizers}}
+
+- id: p-neg-05
+  query: running shoes for trails instead of roads
+  kind: negation
+  labels:
+    - {grade: 2, where: {subcategory: running shoes, attributes.terrain: trail}}
+
+- id: p-neg-06
+  query: sunscreen that is not a mineral formula
+  kind: negation
+  labels:
+    - {grade: 2, where: {subcategory: sunscreens, attributes.mineral: false}}
+
+# ---------------------------------------------------------------- price (6)
+- id: p-price-01
+  query: wireless keyboard under 50
+  kind: price
+  constraint: {max_price: 50}
+  labels:
+    - {grade: 2, where: {subcategory: keyboards, attributes.wireless: true, price__lte: 50}}
+    - {grade: 1, where: {subcategory: keyboards, price__lte: 50}}
+
+- id: p-price-02
+  query: noise cancelling headphones under $100
+  kind: price
+  constraint: {max_price: 100}
+  labels:
+    - {grade: 2, where: {subcategory: headphones, attributes.noise_cancelling: true, price__lte: 100}}
+    - {grade: 1, where: {subcategory: headphones, price__lte: 100}}
+
+- id: p-price-03
+  query: yoga mat between $20 and $40
+  kind: price
+  constraint: {min_price: 20, max_price: 40}
+  labels:
+    - {grade: 2, where: {subcategory: yoga mats, price__gte: 20, price__lte: 40}}
+
+- id: p-price-04
+  query: office chair over 500 dollars
+  kind: price
+  constraint: {min_price: 500}
+  labels:
+    - {grade: 2, where: {subcategory: office chairs, price__gte: 500}}
+
+- id: p-price-05
+  query: insulated water bottle under 25
+  kind: price
+  constraint: {max_price: 25}
+  labels:
+    - {grade: 2, where: {subcategory: water bottles, attributes.insulated: true, price__lte: 25}}
+    - {grade: 1, where: {subcategory: water bottles, price__lte: 25}}
+
+- id: p-price-06
+  query: standing desk under $400 in stock
+  kind: price
+  constraint: {max_price: 400, in_stock: true}
+  labels:
+    - {grade: 2, where: {subcategory: desks, attributes.standing: true, price__lte: 400, in_stock: true}}
+    - {grade: 1, where: {subcategory: desks, price__lte: 400, in_stock: true}}

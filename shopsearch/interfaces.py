@@ -49,6 +49,22 @@ class DenseRetriever(Protocol):
     ) -> list[Candidate]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class Expansion:
+    """LLM query expansion output (D-025): paraphrases and a hypothetical product text."""
+
+    paraphrases: tuple[str, ...]
+    hypothetical: str | None
+
+
+@runtime_checkable
+class QueryExpander(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    def expand(self, query: str) -> Expansion: ...
+
+
 @runtime_checkable
 class Reranker(Protocol):
     @property

@@ -1,0 +1,2689 @@
+{
+  "created": "2026-11-26T14:25:15+00:00",
+  "catalog_sha256": "de86d5ce0d90c13fcea9fbc01c650cb7ed1105653a47aae834f2cf77f36f9dfe",
+  "golden_sha256": "229e2aabcc58c9c5f127c403b168967a5963620a7eaebc13fdb6b73b4fe030e6",
+  "versions": {
+    "rank-bm25": "0.2.2",
+    "fastembed": "0.9.1",
+    "qdrant-client": "1.20.0",
+    "cohere": "7.3.2",
+    "onnxruntime": "1.32.0",
+    "anthropic": "2.14.0"
+  },
+  "settings": {
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "local_rerank_model": "Xenova/ms-marco-MiniLM-L-6-v2",
+    "cohere_rerank_model": "rerank-v5.0-pro",
+    "candidates_per_retriever": 50,
+    "rrf_k": 60,
+    "rerank_candidates": 25,
+    "bm25_k1": 1.5,
+    "bm25_b": 0.75,
+    "bm25_title_boost": 2,
+    "bm25_brand_boost": 2,
+    "bm25_stemming": false,
+    "embed_query_prefix": "Represent this sentence for searching relevant passages: ",
+    "rerank_max_doc_tokens": 256,
+    "fusion_method": "rrf",
+    "abstain_mode": "flag",
+    "parse_query_filters": true,
+    "query_expansion": "off",
+    "query_expansion_model": "claude-sonnet-5-5",
+    "query_expansion_n": 3
+  },
+  "probe_set": "data/probe_queries.yaml",
+  "runs": [
+    {
+      "name": "hybrid_rerank_local",
+      "overrides": {},
+      "reranker": "local",
+      "expansion_api_calls": 0,
+      "cohere_api_calls": 0,
+      "zero_weak_rate": 0.8333333333333334,
+      "zero_clear_weak_rate": 1.0,
+      "zero_hard_weak_rate": 0.6666666666666666,
+      "answerable_weak_rate": 0.08333333333333333,
+      "negation_ndcg@10": 0.33016789987472345,
+      "price_ndcg@10": 1.0,
+      "price_satisfaction@5": 1.0,
+      "counts": {
+        "zero_result": 30,
+        "zero_result_hard": 15,
+        "negation": 6,
+        "price": 6
+      },
+      "per_query": [
+        {
+          "id": "p-zero-01",
+          "weak_match": true,
+          "top3": [
+            "P00483",
+            "P00481",
+            "P01380"
+          ],
+          "top_rerank_score": -7.9118,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-02",
+          "weak_match": true,
+          "top3": [
+            "P00333",
+            "P00091",
+            "P00089"
+          ],
+          "top_rerank_score": -10.9721,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-03",
+          "weak_match": true,
+          "top3": [
+            "P00420",
+            "P00756",
+            "P00754"
+          ],
+          "top_rerank_score": -9.6439,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-04",
+          "weak_match": true,
+          "top3": [
+            "P00455",
+            "P00637",
+            "P00460"
+          ],
+          "top_rerank_score": -5.2208,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-05",
+          "weak_match": true,
+          "top3": [
+            "P00568",
+            "P00569",
+            "P00943"
+          ],
+          "top_rerank_score": -10.5247,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-06",
+          "weak_match": true,
+          "top3": [
+            "P00141",
+            "P00142",
+            "P00680"
+          ],
+          "top_rerank_score": -11.0747,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-07",
+          "weak_match": true,
+          "top3": [
+            "P00537",
+            "P00536",
+            "P00539"
+          ],
+          "top_rerank_score": -8.0443,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-08",
+          "weak_match": true,
+          "top3": [
+            "P00072",
+            "P01099",
+            "P00071"
+          ],
+          "top_rerank_score": -10.4912,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-09",
+          "weak_match": true,
+          "top3": [
+            "P01088",
+            "P01085",
+            "P01086"
+          ],
+          "top_rerank_score": -11.0796,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-10",
+          "weak_match": true,
+          "top3": [
+            "P01230",
+            "P00456",
+            "P00884"
+          ],
+          "top_rerank_score": -11.0956,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-11",
+          "weak_match": true,
+          "top3": [
+            "P01042",
+            "P01041",
+            "P01034"
+          ],
+          "top_rerank_score": -10.1663,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-12",
+          "weak_match": true,
+          "top3": [
+            "P00249",
+            "P00251",
+            "P00250"
+          ],
+          "top_rerank_score": -10.6946,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-13",
+          "weak_match": true,
+          "top3": [
+            "P00577",
+            "P00812",
+            "P01465"
+          ],
+          "top_rerank_score": -11.0827,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-14",
+          "weak_match": true,
+          "top3": [
+            "P00249",
+            "P00250",
+            "P00251"
+          ],
+          "top_rerank_score": -10.3938,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-15",
+          "weak_match": true,
+          "top3": [
+            "P01261",
+            "P01081",
+            "P01082"
+          ],
+          "top_rerank_score": -10.3665,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-16",
+          "weak_match": true,
+          "top3": [
+            "P01042",
+            "P01041",
+            "P01034"
+          ],
+          "top_rerank_score": -9.288,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-17",
+          "weak_match": true,
+          "top3": [
+            "P00284",
+            "P00592",
+            "P00593"
+          ],
+          "top_rerank_score": -8.1382,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-18",
+          "weak_match": false,
+          "top3": [
+            "P00540",
+            "P00411",
+            "P00476"
+          ],
+          "top_rerank_score": 0.4838,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-19",
+          "weak_match": true,
+          "top3": [
+            "P01466",
+            "P01451",
+            "P01291"
+          ],
+          "top_rerank_score": -6.6648,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-20",
+          "weak_match": true,
+          "top3": [
+            "P01405",
+            "P00875",
+            "P00873"
+          ],
+          "top_rerank_score": -6.9392,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-21",
+          "weak_match": true,
+          "top3": [
+            "P00134",
+            "P00135",
+            "P00136"
+          ],
+          "top_rerank_score": -3.7867,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-22",
+          "weak_match": true,
+          "top3": [
+            "P01190",
+            "P01189",
+            "P01188"
+          ],
+          "top_rerank_score": -5.4473,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-23",
+          "weak_match": false,
+          "top3": [
+            "P00007",
+            "P01306",
+            "P01305"
+          ],
+          "top_rerank_score": 0.7267,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-24",
+          "weak_match": false,
+          "top3": [
+            "P00593",
+            "P00282",
+            "P00234"
+          ],
+          "top_rerank_score": -0.5316,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-25",
+          "weak_match": false,
+          "top3": [
+            "P00360",
+            "P00359",
+            "P00358"
+          ],
+          "top_rerank_score": 1.1605,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-26",
+          "weak_match": false,
+          "top3": [
+            "P00703",
+            "P01311",
+            "P01312"
+          ],
+          "top_rerank_score": 0.6555,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-27",
+          "weak_match": true,
+          "top3": [
+            "P00273",
+            "P01009",
+            "P00274"
+          ],
+          "top_rerank_score": -6.3186,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-28",
+          "weak_match": true,
+          "top3": [
+            "P00074",
+            "P00076",
+            "P00075"
+          ],
+          "top_rerank_score": -7.2969,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-29",
+          "weak_match": true,
+          "top3": [
+            "P01119",
+            "P00916",
+            "P01120"
+          ],
+          "top_rerank_score": -8.8833,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-30",
+          "weak_match": true,
+          "top3": [
+            "P01364",
+            "P01365",
+            "P01500"
+          ],
+          "top_rerank_score": -5.9274,
+          "expansions": []
+        },
+        {
+          "id": "p-neg-01",
+          "weak_match": false,
+          "top3": [
+            "P00660",
+            "P00659",
+            "P00847"
+          ],
+          "top_rerank_score": 2.3504,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-02",
+          "weak_match": true,
+          "top3": [
+            "P00478",
+            "P01407",
+            "P00161"
+          ],
+          "top_rerank_score": -9.4544,
+          "expansions": [],
+          "ndcg@10": 0.6274
+        },
+        {
+          "id": "p-neg-03",
+          "weak_match": false,
+          "top3": [
+            "P01029",
+            "P01028",
+            "P01030"
+          ],
+          "top_rerank_score": 2.2854,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-04",
+          "weak_match": false,
+          "top3": [
+            "P00694",
+            "P00695",
+            "P00429"
+          ],
+          "top_rerank_score": 6.8301,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-neg-05",
+          "weak_match": false,
+          "top3": [
+            "P01150",
+            "P01151",
+            "P00504"
+          ],
+          "top_rerank_score": 4.0691,
+          "expansions": [],
+          "ndcg@10": 0.3536
+        },
+        {
+          "id": "p-neg-06",
+          "weak_match": false,
+          "top3": [
+            "P01109",
+            "P01108",
+            "P01107"
+          ],
+          "top_rerank_score": 3.5907,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-price-01",
+          "weak_match": false,
+          "top3": [
+            "P00305",
+            "P00205",
+            "P01027"
+          ],
+          "top_rerank_score": 6.9415,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-02",
+          "weak_match": false,
+          "top3": [
+            "P01332",
+            "P01334",
+            "P01331"
+          ],
+          "top_rerank_score": 8.7231,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-03",
+          "weak_match": false,
+          "top3": [
+            "P01048",
+            "P00812",
+            "P01045"
+          ],
+          "top_rerank_score": 6.7349,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-04",
+          "weak_match": false,
+          "top3": [
+            "P00655",
+            "P01173",
+            "P01172"
+          ],
+          "top_rerank_score": 5.5123,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-05",
+          "weak_match": false,
+          "top3": [
+            "P01020",
+            "P01019",
+            "P01180"
+          ],
+          "top_rerank_score": 6.9627,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-06",
+          "weak_match": false,
+          "top3": [
+            "P00161",
+            "P00162",
+            "P01407"
+          ],
+          "top_rerank_score": 5.0964,
+          "expansions": [],
+          "ndcg@10": 1.0
+        }
+      ]
+    },
+    {
+      "name": "hybrid_rerank_cohere",
+      "overrides": {},
+      "reranker": "cohere",
+      "expansion_api_calls": 0,
+      "cohere_api_calls": 40,
+      "zero_weak_rate": 0.9,
+      "zero_clear_weak_rate": 1.0,
+      "zero_hard_weak_rate": 0.8,
+      "answerable_weak_rate": 0.0,
+      "negation_ndcg@10": 0.5521067719072361,
+      "price_ndcg@10": 1.0,
+      "price_satisfaction@5": 1.0,
+      "counts": {
+        "zero_result": 30,
+        "zero_result_hard": 15,
+        "negation": 6,
+        "price": 6
+      },
+      "per_query": [
+        {
+          "id": "p-zero-01",
+          "weak_match": true,
+          "top3": [
+            "P00481",
+            "P01381",
+            "P00483"
+          ],
+          "top_rerank_score": 0.0294,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-02",
+          "weak_match": true,
+          "top3": [
+            "P00079",
+            "P00080",
+            "P00078"
+          ],
+          "top_rerank_score": 0.0097,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-03",
+          "weak_match": true,
+          "top3": [
+            "P00672",
+            "P00753",
+            "P00756"
+          ],
+          "top_rerank_score": 0.0119,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-04",
+          "weak_match": true,
+          "top3": [
+            "P00633",
+            "P00635",
+            "P00634"
+          ],
+          "top_rerank_score": 0.0208,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-05",
+          "weak_match": true,
+          "top3": [
+            "P00026",
+            "P00025",
+            "P00569"
+          ],
+          "top_rerank_score": 0.0115,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-06",
+          "weak_match": true,
+          "top3": [
+            "P00642",
+            "P01009",
+            "P01008"
+          ],
+          "top_rerank_score": 0.0046,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-07",
+          "weak_match": true,
+          "top3": [
+            "P01132",
+            "P01134",
+            "P00536"
+          ],
+          "top_rerank_score": 0.005,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-08",
+          "weak_match": true,
+          "top3": [
+            "P00356",
+            "P00359",
+            "P00997"
+          ],
+          "top_rerank_score": 0.0174,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-09",
+          "weak_match": true,
+          "top3": [
+            "P00944",
+            "P00946",
+            "P00945"
+          ],
+          "top_rerank_score": 0.0049,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-10",
+          "weak_match": true,
+          "top3": [
+            "P01007",
+            "P00271",
+            "P00369"
+          ],
+          "top_rerank_score": 0.0061,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-11",
+          "weak_match": true,
+          "top3": [
+            "P00001",
+            "P00630",
+            "P01109"
+          ],
+          "top_rerank_score": 0.0047,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-12",
+          "weak_match": true,
+          "top3": [
+            "P00250",
+            "P00251",
+            "P00249"
+          ],
+          "top_rerank_score": 0.0064,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-13",
+          "weak_match": true,
+          "top3": [
+            "P00576",
+            "P00575",
+            "P00577"
+          ],
+          "top_rerank_score": 0.0056,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-14",
+          "weak_match": true,
+          "top3": [
+            "P00515",
+            "P00251",
+            "P00249"
+          ],
+          "top_rerank_score": 0.0067,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-15",
+          "weak_match": true,
+          "top3": [
+            "P00357",
+            "P00358",
+            "P00356"
+          ],
+          "top_rerank_score": 0.0064,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-16",
+          "weak_match": true,
+          "top3": [
+            "P01041",
+            "P01042",
+            "P01033"
+          ],
+          "top_rerank_score": 0.0446,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-17",
+          "weak_match": true,
+          "top3": [
+            "P00048",
+            "P01336",
+            "P01335"
+          ],
+          "top_rerank_score": 0.1162,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-18",
+          "weak_match": true,
+          "top3": [
+            "P00540",
+            "P00379",
+            "P01438"
+          ],
+          "top_rerank_score": 0.0694,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-19",
+          "weak_match": false,
+          "top3": [
+            "P00919",
+            "P00748",
+            "P00105"
+          ],
+          "top_rerank_score": 0.1482,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-20",
+          "weak_match": true,
+          "top3": [
+            "P00395",
+            "P00394",
+            "P00391"
+          ],
+          "top_rerank_score": 0.0452,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-21",
+          "weak_match": true,
+          "top3": [
+            "P00554",
+            "P00556",
+            "P00555"
+          ],
+          "top_rerank_score": 0.1145,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-22",
+          "weak_match": true,
+          "top3": [
+            "P01017",
+            "P01027",
+            "P01236"
+          ],
+          "top_rerank_score": 0.0366,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-23",
+          "weak_match": false,
+          "top3": [
+            "P01210",
+            "P01209",
+            "P01305"
+          ],
+          "top_rerank_score": 0.1725,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-24",
+          "weak_match": false,
+          "top3": [
+            "P01072",
+            "P01061",
+            "P01060"
+          ],
+          "top_rerank_score": 0.2699,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-25",
+          "weak_match": true,
+          "top3": [
+            "P00622",
+            "P00621",
+            "P00620"
+          ],
+          "top_rerank_score": 0.0341,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-26",
+          "weak_match": true,
+          "top3": [
+            "P00609",
+            "P01277",
+            "P01276"
+          ],
+          "top_rerank_score": 0.0964,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-27",
+          "weak_match": true,
+          "top3": [
+            "P00899",
+            "P00313",
+            "P00122"
+          ],
+          "top_rerank_score": 0.0331,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-28",
+          "weak_match": true,
+          "top3": [
+            "P00075",
+            "P00073",
+            "P00074"
+          ],
+          "top_rerank_score": 0.0115,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-29",
+          "weak_match": true,
+          "top3": [
+            "P01119",
+            "P01120",
+            "P01121"
+          ],
+          "top_rerank_score": 0.1125,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-30",
+          "weak_match": true,
+          "top3": [
+            "P00408",
+            "P00881",
+            "P00880"
+          ],
+          "top_rerank_score": 0.0343,
+          "expansions": []
+        },
+        {
+          "id": "p-neg-01",
+          "weak_match": false,
+          "top3": [
+            "P00258",
+            "P01340",
+            "P01339"
+          ],
+          "top_rerank_score": 0.1775,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-02",
+          "weak_match": false,
+          "top3": [
+            "P00730",
+            "P00478",
+            "P00729"
+          ],
+          "top_rerank_score": 0.6135,
+          "expansions": [],
+          "ndcg@10": 0.9364
+        },
+        {
+          "id": "p-neg-03",
+          "weak_match": false,
+          "top3": [
+            "P01368",
+            "P01370",
+            "P01369"
+          ],
+          "top_rerank_score": 0.3066,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-04",
+          "weak_match": false,
+          "top3": [
+            "P00920",
+            "P00695",
+            "P00694"
+          ],
+          "top_rerank_score": 0.8261,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-neg-05",
+          "weak_match": false,
+          "top3": [
+            "P00506",
+            "P00504",
+            "P00505"
+          ],
+          "top_rerank_score": 0.6804,
+          "expansions": [],
+          "ndcg@10": 0.7273
+        },
+        {
+          "id": "p-neg-06",
+          "weak_match": false,
+          "top3": [
+            "P00321",
+            "P01384",
+            "P01383"
+          ],
+          "top_rerank_score": 0.1966,
+          "expansions": [],
+          "ndcg@10": 0.6489
+        },
+        {
+          "id": "p-price-01",
+          "weak_match": false,
+          "top3": [
+            "P01369",
+            "P01370",
+            "P01371"
+          ],
+          "top_rerank_score": 0.7303,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-02",
+          "weak_match": false,
+          "top3": [
+            "P00242",
+            "P00241",
+            "P01332"
+          ],
+          "top_rerank_score": 0.7193,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-03",
+          "weak_match": false,
+          "top3": [
+            "P01048",
+            "P00812",
+            "P01046"
+          ],
+          "top_rerank_score": 0.7486,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-04",
+          "weak_match": false,
+          "top3": [
+            "P00650",
+            "P00652",
+            "P00651"
+          ],
+          "top_rerank_score": 0.7271,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-05",
+          "weak_match": false,
+          "top3": [
+            "P01020",
+            "P01019",
+            "P00157"
+          ],
+          "top_rerank_score": 0.805,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-06",
+          "weak_match": false,
+          "top3": [
+            "P00161",
+            "P00162",
+            "P01407"
+          ],
+          "top_rerank_score": 0.7153,
+          "expansions": [],
+          "ndcg@10": 1.0
+        }
+      ]
+    },
+    {
+      "name": "hybrid_rrf",
+      "overrides": {},
+      "reranker": null,
+      "expansion_api_calls": 0,
+      "cohere_api_calls": 0,
+      "zero_weak_rate": null,
+      "zero_clear_weak_rate": null,
+      "zero_hard_weak_rate": null,
+      "answerable_weak_rate": null,
+      "negation_ndcg@10": 0.27689300677758094,
+      "price_ndcg@10": 1.0,
+      "price_satisfaction@5": 1.0,
+      "counts": {
+        "zero_result": 30,
+        "zero_result_hard": 15,
+        "negation": 6,
+        "price": 6
+      },
+      "per_query": [
+        {
+          "id": "p-zero-01",
+          "weak_match": false,
+          "top3": [
+            "P00192",
+            "P00193",
+            "P00194"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-02",
+          "weak_match": false,
+          "top3": [
+            "P00647",
+            "P00742",
+            "P00648"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-03",
+          "weak_match": false,
+          "top3": [
+            "P00052",
+            "P00006",
+            "P01021"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-04",
+          "weak_match": false,
+          "top3": [
+            "P00633",
+            "P01055",
+            "P01056"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-05",
+          "weak_match": false,
+          "top3": [
+            "P00215",
+            "P00735",
+            "P00734"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-06",
+          "weak_match": false,
+          "top3": [
+            "P01160",
+            "P01162",
+            "P01396"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-07",
+          "weak_match": false,
+          "top3": [
+            "P00536",
+            "P01264",
+            "P00537"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-08",
+          "weak_match": false,
+          "top3": [
+            "P00072",
+            "P00071",
+            "P01470"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-09",
+          "weak_match": false,
+          "top3": [
+            "P01373",
+            "P01374",
+            "P00015"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-10",
+          "weak_match": false,
+          "top3": [
+            "P00368",
+            "P00369",
+            "P00367"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-11",
+          "weak_match": false,
+          "top3": [
+            "P01042",
+            "P01041",
+            "P00863"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-12",
+          "weak_match": false,
+          "top3": [
+            "P00545",
+            "P01279",
+            "P01278"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-13",
+          "weak_match": false,
+          "top3": [
+            "P00812",
+            "P00810",
+            "P00811"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-14",
+          "weak_match": false,
+          "top3": [
+            "P00359",
+            "P00360",
+            "P00356"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-15",
+          "weak_match": false,
+          "top3": [
+            "P00796",
+            "P00841",
+            "P00359"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-16",
+          "weak_match": false,
+          "top3": [
+            "P00781",
+            "P00687",
+            "P00133"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-17",
+          "weak_match": false,
+          "top3": [
+            "P00008",
+            "P00011",
+            "P00009"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-18",
+          "weak_match": false,
+          "top3": [
+            "P00379",
+            "P00060",
+            "P00476"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-19",
+          "weak_match": false,
+          "top3": [
+            "P00918",
+            "P00917",
+            "P00773"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-20",
+          "weak_match": false,
+          "top3": [
+            "P00874",
+            "P00875",
+            "P00873"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-21",
+          "weak_match": false,
+          "top3": [
+            "P00211",
+            "P00135",
+            "P00992"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-22",
+          "weak_match": false,
+          "top3": [
+            "P00781",
+            "P00783",
+            "P00782"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-23",
+          "weak_match": false,
+          "top3": [
+            "P01305",
+            "P01306",
+            "P00271"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-24",
+          "weak_match": false,
+          "top3": [
+            "P01060",
+            "P00593",
+            "P01072"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-25",
+          "weak_match": false,
+          "top3": [
+            "P00358",
+            "P00359",
+            "P00357"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-26",
+          "weak_match": false,
+          "top3": [
+            "P00340",
+            "P00341",
+            "P00399"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-27",
+          "weak_match": false,
+          "top3": [
+            "P00122",
+            "P01254",
+            "P01255"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-28",
+          "weak_match": false,
+          "top3": [
+            "P00074",
+            "P00075",
+            "P01134"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-29",
+          "weak_match": false,
+          "top3": [
+            "P00169",
+            "P00096",
+            "P01131"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-30",
+          "weak_match": false,
+          "top3": [
+            "P00510",
+            "P00511",
+            "P00263"
+          ],
+          "top_rerank_score": null,
+          "expansions": []
+        },
+        {
+          "id": "p-neg-01",
+          "weak_match": false,
+          "top3": [
+            "P00879",
+            "P00241",
+            "P00242"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-02",
+          "weak_match": false,
+          "top3": [
+            "P00730",
+            "P00729",
+            "P01083"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 0.5068
+        },
+        {
+          "id": "p-neg-03",
+          "weak_match": false,
+          "top3": [
+            "P01029",
+            "P01028",
+            "P01030"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-04",
+          "weak_match": false,
+          "top3": [
+            "P00695",
+            "P00694",
+            "P00697"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-neg-05",
+          "weak_match": false,
+          "top3": [
+            "P01066",
+            "P01065",
+            "P01067"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 0.1546
+        },
+        {
+          "id": "p-neg-06",
+          "weak_match": false,
+          "top3": [
+            "P00179",
+            "P00178",
+            "P01357"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-price-01",
+          "weak_match": false,
+          "top3": [
+            "P01371",
+            "P01369",
+            "P01370"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-02",
+          "weak_match": false,
+          "top3": [
+            "P01331",
+            "P01334",
+            "P01333"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-03",
+          "weak_match": false,
+          "top3": [
+            "P00810",
+            "P00812",
+            "P00678"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-04",
+          "weak_match": false,
+          "top3": [
+            "P00716",
+            "P01173",
+            "P00654"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-05",
+          "weak_match": false,
+          "top3": [
+            "P01020",
+            "P01019",
+            "P00157"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-06",
+          "weak_match": false,
+          "top3": [
+            "P00729",
+            "P01408",
+            "P01407"
+          ],
+          "top_rerank_score": null,
+          "expansions": [],
+          "ndcg@10": 1.0
+        }
+      ]
+    },
+    {
+      "name": "hybrid_rerank_local [parse_query_filters=False]",
+      "overrides": {
+        "parse_query_filters": false
+      },
+      "reranker": "local",
+      "expansion_api_calls": 0,
+      "cohere_api_calls": 0,
+      "zero_weak_rate": 0.8333333333333334,
+      "zero_clear_weak_rate": 1.0,
+      "zero_hard_weak_rate": 0.6666666666666666,
+      "answerable_weak_rate": 0.08333333333333333,
+      "negation_ndcg@10": 0.33016789987472345,
+      "price_ndcg@10": 0.499229030086836,
+      "price_satisfaction@5": 0.4666666666666666,
+      "counts": {
+        "zero_result": 30,
+        "zero_result_hard": 15,
+        "negation": 6,
+        "price": 6
+      },
+      "per_query": [
+        {
+          "id": "p-zero-01",
+          "weak_match": true,
+          "top3": [
+            "P00483",
+            "P00481",
+            "P01380"
+          ],
+          "top_rerank_score": -7.9118,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-02",
+          "weak_match": true,
+          "top3": [
+            "P00333",
+            "P00091",
+            "P00089"
+          ],
+          "top_rerank_score": -10.9721,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-03",
+          "weak_match": true,
+          "top3": [
+            "P00420",
+            "P00756",
+            "P00754"
+          ],
+          "top_rerank_score": -9.6439,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-04",
+          "weak_match": true,
+          "top3": [
+            "P00455",
+            "P00637",
+            "P00460"
+          ],
+          "top_rerank_score": -5.2208,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-05",
+          "weak_match": true,
+          "top3": [
+            "P00568",
+            "P00569",
+            "P00943"
+          ],
+          "top_rerank_score": -10.5247,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-06",
+          "weak_match": true,
+          "top3": [
+            "P00141",
+            "P00142",
+            "P00680"
+          ],
+          "top_rerank_score": -11.0747,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-07",
+          "weak_match": true,
+          "top3": [
+            "P00537",
+            "P00536",
+            "P00539"
+          ],
+          "top_rerank_score": -8.0443,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-08",
+          "weak_match": true,
+          "top3": [
+            "P00072",
+            "P01099",
+            "P00071"
+          ],
+          "top_rerank_score": -10.4912,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-09",
+          "weak_match": true,
+          "top3": [
+            "P01088",
+            "P01085",
+            "P01086"
+          ],
+          "top_rerank_score": -11.0796,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-10",
+          "weak_match": true,
+          "top3": [
+            "P01230",
+            "P00456",
+            "P00884"
+          ],
+          "top_rerank_score": -11.0956,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-11",
+          "weak_match": true,
+          "top3": [
+            "P01042",
+            "P01041",
+            "P01034"
+          ],
+          "top_rerank_score": -10.1663,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-12",
+          "weak_match": true,
+          "top3": [
+            "P00249",
+            "P00251",
+            "P00250"
+          ],
+          "top_rerank_score": -10.6946,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-13",
+          "weak_match": true,
+          "top3": [
+            "P00577",
+            "P00812",
+            "P01465"
+          ],
+          "top_rerank_score": -11.0827,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-14",
+          "weak_match": true,
+          "top3": [
+            "P00249",
+            "P00250",
+            "P00251"
+          ],
+          "top_rerank_score": -10.3938,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-15",
+          "weak_match": true,
+          "top3": [
+            "P01261",
+            "P01081",
+            "P01082"
+          ],
+          "top_rerank_score": -10.3665,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-16",
+          "weak_match": true,
+          "top3": [
+            "P01042",
+            "P01041",
+            "P01034"
+          ],
+          "top_rerank_score": -9.288,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-17",
+          "weak_match": true,
+          "top3": [
+            "P00284",
+            "P00592",
+            "P00593"
+          ],
+          "top_rerank_score": -8.1382,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-18",
+          "weak_match": false,
+          "top3": [
+            "P00540",
+            "P00411",
+            "P00476"
+          ],
+          "top_rerank_score": 0.4838,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-19",
+          "weak_match": true,
+          "top3": [
+            "P01466",
+            "P01451",
+            "P01291"
+          ],
+          "top_rerank_score": -6.6648,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-20",
+          "weak_match": true,
+          "top3": [
+            "P01405",
+            "P00875",
+            "P00873"
+          ],
+          "top_rerank_score": -6.9392,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-21",
+          "weak_match": true,
+          "top3": [
+            "P00134",
+            "P00135",
+            "P00136"
+          ],
+          "top_rerank_score": -3.7867,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-22",
+          "weak_match": true,
+          "top3": [
+            "P01190",
+            "P01189",
+            "P01188"
+          ],
+          "top_rerank_score": -5.4473,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-23",
+          "weak_match": false,
+          "top3": [
+            "P00007",
+            "P01306",
+            "P01305"
+          ],
+          "top_rerank_score": 0.7267,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-24",
+          "weak_match": false,
+          "top3": [
+            "P00593",
+            "P00282",
+            "P00234"
+          ],
+          "top_rerank_score": -0.5316,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-25",
+          "weak_match": false,
+          "top3": [
+            "P00360",
+            "P00359",
+            "P00358"
+          ],
+          "top_rerank_score": 1.1605,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-26",
+          "weak_match": false,
+          "top3": [
+            "P00703",
+            "P01311",
+            "P01312"
+          ],
+          "top_rerank_score": 0.6555,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-27",
+          "weak_match": true,
+          "top3": [
+            "P00273",
+            "P01009",
+            "P00274"
+          ],
+          "top_rerank_score": -6.3186,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-28",
+          "weak_match": true,
+          "top3": [
+            "P00074",
+            "P00076",
+            "P00075"
+          ],
+          "top_rerank_score": -7.2969,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-29",
+          "weak_match": true,
+          "top3": [
+            "P01119",
+            "P00916",
+            "P01120"
+          ],
+          "top_rerank_score": -8.8833,
+          "expansions": []
+        },
+        {
+          "id": "p-zero-30",
+          "weak_match": true,
+          "top3": [
+            "P01364",
+            "P01365",
+            "P01500"
+          ],
+          "top_rerank_score": -5.9274,
+          "expansions": []
+        },
+        {
+          "id": "p-neg-01",
+          "weak_match": false,
+          "top3": [
+            "P00660",
+            "P00659",
+            "P00847"
+          ],
+          "top_rerank_score": 2.3504,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-02",
+          "weak_match": true,
+          "top3": [
+            "P00478",
+            "P01407",
+            "P00161"
+          ],
+          "top_rerank_score": -9.4544,
+          "expansions": [],
+          "ndcg@10": 0.6274
+        },
+        {
+          "id": "p-neg-03",
+          "weak_match": false,
+          "top3": [
+            "P01029",
+            "P01028",
+            "P01030"
+          ],
+          "top_rerank_score": 2.2854,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-04",
+          "weak_match": false,
+          "top3": [
+            "P00694",
+            "P00695",
+            "P00429"
+          ],
+          "top_rerank_score": 6.8301,
+          "expansions": [],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-neg-05",
+          "weak_match": false,
+          "top3": [
+            "P01150",
+            "P01151",
+            "P00504"
+          ],
+          "top_rerank_score": 4.0691,
+          "expansions": [],
+          "ndcg@10": 0.3536
+        },
+        {
+          "id": "p-neg-06",
+          "weak_match": false,
+          "top3": [
+            "P01109",
+            "P01108",
+            "P01107"
+          ],
+          "top_rerank_score": 3.5907,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-price-01",
+          "weak_match": false,
+          "top3": [
+            "P00305",
+            "P01341",
+            "P01342"
+          ],
+          "top_rerank_score": -0.0805,
+          "expansions": [],
+          "ndcg@10": 0.3026
+        },
+        {
+          "id": "p-price-02",
+          "weak_match": false,
+          "top3": [
+            "P01332",
+            "P01333",
+            "P01334"
+          ],
+          "top_rerank_score": 7.207,
+          "expansions": [],
+          "ndcg@10": 0.8604
+        },
+        {
+          "id": "p-price-03",
+          "weak_match": false,
+          "top3": [
+            "P00665",
+            "P00664",
+            "P00666"
+          ],
+          "top_rerank_score": -0.2824,
+          "expansions": [],
+          "ndcg@10": 0.2874
+        },
+        {
+          "id": "p-price-04",
+          "weak_match": false,
+          "top3": [
+            "P01405",
+            "P00873",
+            "P00875"
+          ],
+          "top_rerank_score": -0.0699,
+          "expansions": [],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-price-05",
+          "weak_match": false,
+          "top3": [
+            "P00590",
+            "P00591",
+            "P00586"
+          ],
+          "top_rerank_score": 0.9331,
+          "expansions": [],
+          "ndcg@10": 0.8643
+        },
+        {
+          "id": "p-price-06",
+          "weak_match": false,
+          "top3": [
+            "P01407",
+            "P01409",
+            "P01408"
+          ],
+          "top_rerank_score": -0.7651,
+          "expansions": [],
+          "ndcg@10": 0.6806
+        }
+      ]
+    },
+    {
+      "name": "hybrid_rerank_local+multi_query",
+      "overrides": {
+        "query_expansion": "multi_query"
+      },
+      "reranker": "local",
+      "expansion_api_calls": 40,
+      "cohere_api_calls": 0,
+      "zero_weak_rate": 0.8333333333333334,
+      "zero_clear_weak_rate": 1.0,
+      "zero_hard_weak_rate": 0.6666666666666666,
+      "answerable_weak_rate": 0.08333333333333333,
+      "negation_ndcg@10": 0.5,
+      "price_ndcg@10": 1.0,
+      "price_satisfaction@5": 1.0,
+      "counts": {
+        "zero_result": 30,
+        "zero_result_hard": 15,
+        "negation": 6,
+        "price": 6
+      },
+      "per_query": [
+        {
+          "id": "p-zero-01",
+          "weak_match": true,
+          "top3": [
+            "P00174",
+            "P00483",
+            "P00482"
+          ],
+          "top_rerank_score": -5.802,
+          "expansions": [
+            "electric guitar amp",
+            "guitar combo amplifier",
+            "solid state guitar practice amp"
+          ]
+        },
+        {
+          "id": "p-zero-02",
+          "weak_match": true,
+          "top3": [
+            "P00468",
+            "P00469",
+            "P00333"
+          ],
+          "top_rerank_score": -10.873,
+          "expansions": [
+            "garden lawn sprinkler",
+            "oscillating yard water sprinkler",
+            "adjustable grass watering sprinkler"
+          ]
+        },
+        {
+          "id": "p-zero-03",
+          "weak_match": true,
+          "top3": [
+            "P00420",
+            "P01358",
+            "P00294"
+          ],
+          "top_rerank_score": -9.6439,
+          "expansions": [
+            "adult cycling helmet",
+            "lightweight bike safety helmet",
+            "ventilated road bike helmet"
+          ]
+        },
+        {
+          "id": "p-zero-04",
+          "weak_match": true,
+          "top3": [
+            "P01193",
+            "P00459",
+            "P00456"
+          ],
+          "top_rerank_score": -5.0868,
+          "expansions": [
+            "universal fit car seat protectors",
+            "front and rear auto seat cover set",
+            "waterproof vehicle seat covers"
+          ]
+        },
+        {
+          "id": "p-zero-05",
+          "weak_match": true,
+          "top3": [
+            "P00568",
+            "P00569",
+            "P00943"
+          ],
+          "top_rerank_score": -10.5247,
+          "expansions": [
+            "lead-free crystal wine glasses set",
+            "crystal stemware for red and white wine",
+            "elegant crystal drinking glasses with stem"
+          ]
+        },
+        {
+          "id": "p-zero-06",
+          "weak_match": true,
+          "top3": [
+            "P00680",
+            "P01162",
+            "P01160"
+          ],
+          "top_rerank_score": -11.1185,
+          "expansions": [
+            "children's board game",
+            "family board game for kids",
+            "kids strategy board game"
+          ]
+        },
+        {
+          "id": "p-zero-07",
+          "weak_match": true,
+          "top3": [
+            "P00537",
+            "P00536",
+            "P00535"
+          ],
+          "top_rerank_score": -8.0443,
+          "expansions": [
+            "artist brushes for oil painting",
+            "oil painting brush set",
+            "hog bristle paint brushes for oils"
+          ]
+        },
+        {
+          "id": "p-zero-08",
+          "weak_match": true,
+          "top3": [
+            "P01348",
+            "P01240",
+            "P00706"
+          ],
+          "top_rerank_score": -10.8499,
+          "expansions": [
+            "battery powered drill driver",
+            "cordless drill with lithium-ion battery",
+            "rechargeable electric hand drill"
+          ]
+        },
+        {
+          "id": "p-zero-09",
+          "weak_match": true,
+          "top3": [
+            "P01123",
+            "P01373",
+            "P01372"
+          ],
+          "top_rerank_score": -11.075,
+          "expansions": [
+            "LED string lights for Christmas tree",
+            "holiday tree fairy lights",
+            "multicolor twinkle lights for xmas tree"
+          ]
+        },
+        {
+          "id": "p-zero-10",
+          "weak_match": true,
+          "top3": [
+            "P00455",
+            "P00635",
+            "P00456"
+          ],
+          "top_rerank_score": -11.1085,
+          "expansions": [
+            "hamster habitat enclosure",
+            "small animal cage for hamsters",
+            "hamster home with wheel and accessories"
+          ]
+        },
+        {
+          "id": "p-zero-11",
+          "weak_match": true,
+          "top3": [
+            "P01042",
+            "P01041",
+            "P01034"
+          ],
+          "top_rerank_score": -10.1663,
+          "expansions": [
+            "multipurpose contact lens solution",
+            "contact lens cleaning and storage solution",
+            "soft contact lens disinfecting solution"
+          ]
+        },
+        {
+          "id": "p-zero-12",
+          "weak_match": true,
+          "top3": [
+            "P00252",
+            "P00428",
+            "P00467"
+          ],
+          "top_rerank_score": -10.7511,
+          "expansions": [
+            "adult tennis racquet",
+            "graphite tennis racket strung",
+            "lightweight tennis racquet for players"
+          ]
+        },
+        {
+          "id": "p-zero-13",
+          "weak_match": true,
+          "top3": [
+            "P01365",
+            "P01364",
+            "P01246"
+          ],
+          "top_rerank_score": -11.0405,
+          "expansions": [
+            "lightweight kayak paddle",
+            "double-blade kayak paddle",
+            "adjustable kayak paddle for touring"
+          ]
+        },
+        {
+          "id": "p-zero-14",
+          "weak_match": true,
+          "top3": [
+            "P00249",
+            "P00251",
+            "P00723"
+          ],
+          "top_rerank_score": -10.3938,
+          "expansions": [
+            "golf ball set",
+            "box of golf balls",
+            "regulation golf balls dozen"
+          ]
+        },
+        {
+          "id": "p-zero-15",
+          "weak_match": true,
+          "top3": [
+            "P01080",
+            "P01079",
+            "P01078"
+          ],
+          "top_rerank_score": -10.5497,
+          "expansions": [
+            "home sewing machine",
+            "electric sewing machine for beginners",
+            "portable stitching machine with multiple stitches"
+          ]
+        },
+        {
+          "id": "p-zero-16",
+          "weak_match": true,
+          "top3": [
+            "P00001",
+            "P01042",
+            "P01041"
+          ],
+          "top_rerank_score": -9.2599,
+          "expansions": [
+            "wifi video doorbell with camera",
+            "battery powered smart doorbell camera",
+            "wireless video doorbell with two-way audio"
+          ]
+        },
+        {
+          "id": "p-zero-17",
+          "weak_match": true,
+          "top3": [
+            "P00284",
+            "P00877",
+            "P00876"
+          ],
+          "top_rerank_score": -8.1382,
+          "expansions": [
+            "storage coffee table with shelf",
+            "lift-top coffee table with hidden compartment",
+            "coffee table with drawers"
+          ]
+        },
+        {
+          "id": "p-zero-18",
+          "weak_match": false,
+          "top3": [
+            "P00540",
+            "P00080",
+            "P00064"
+          ],
+          "top_rerank_score": 0.4838,
+          "expansions": [
+            "waterproof smartphone case",
+            "underwater phone pouch",
+            "IP68 water resistant phone cover"
+          ]
+        },
+        {
+          "id": "p-zero-19",
+          "weak_match": true,
+          "top3": [
+            "P01466",
+            "P00994",
+            "P01075"
+          ],
+          "top_rerank_score": -6.6648,
+          "expansions": [
+            "insulated lunch bag",
+            "thermal lunch cooler box",
+            "leakproof insulated food container"
+          ]
+        },
+        {
+          "id": "p-zero-20",
+          "weak_match": true,
+          "top3": [
+            "P01405",
+            "P00875",
+            "P00873"
+          ],
+          "top_rerank_score": -6.9392,
+          "expansions": [
+            "genuine leather billfold",
+            "men's leather bifold wallet",
+            "real leather card holder wallet"
+          ]
+        },
+        {
+          "id": "p-zero-21",
+          "weak_match": true,
+          "top3": [
+            "P00134",
+            "P00135",
+            "P00136"
+          ],
+          "top_rerank_score": -3.7867,
+          "expansions": [
+            "USB thumb drive",
+            "portable USB memory stick",
+            "flash drive for file storage"
+          ]
+        },
+        {
+          "id": "p-zero-22",
+          "weak_match": true,
+          "top3": [
+            "P01190",
+            "P01189",
+            "P01188"
+          ],
+          "top_rerank_score": -5.4473,
+          "expansions": [
+            "refillable mechanical pencil",
+            "automatic drafting pencil with lead",
+            "click pencil with replaceable lead"
+          ]
+        },
+        {
+          "id": "p-zero-23",
+          "weak_match": false,
+          "top3": [
+            "P01306",
+            "P01305",
+            "P00369"
+          ],
+          "top_rerank_score": 0.2384,
+          "expansions": [
+            "memory foam bed pillow",
+            "contour memory foam pillow for sleeping",
+            "cooling memory foam neck support pillow"
+          ]
+        },
+        {
+          "id": "p-zero-24",
+          "weak_match": false,
+          "top3": [
+            "P00593",
+            "P00282",
+            "P00234"
+          ],
+          "top_rerank_score": -0.5316,
+          "expansions": [
+            "stainless steel pots and pans set",
+            "multi-piece stainless steel cooking set",
+            "stainless steel kitchen cookware with lids"
+          ]
+        },
+        {
+          "id": "p-zero-25",
+          "weak_match": false,
+          "top3": [
+            "P00360",
+            "P00359",
+            "P00358"
+          ],
+          "top_rerank_score": 1.1605,
+          "expansions": [
+            "portable AC unit with wheels",
+            "freestanding room air conditioner",
+            "mobile cooling unit with exhaust hose"
+          ]
+        },
+        {
+          "id": "p-zero-26",
+          "weak_match": false,
+          "top3": [
+            "P00703",
+            "P01311",
+            "P01312"
+          ],
+          "top_rerank_score": 0.6555,
+          "expansions": [
+            "merino wool knit hat",
+            "soft wool winter beanie",
+            "warm merino knit cap"
+          ]
+        },
+        {
+          "id": "p-zero-27",
+          "weak_match": true,
+          "top3": [
+            "P00273",
+            "P01009",
+            "P00274"
+          ],
+          "top_rerank_score": -6.3186,
+          "expansions": [
+            "100% cotton bedsheet set",
+            "cotton bedding sheets",
+            "breathable cotton sheet set"
+          ]
+        },
+        {
+          "id": "p-zero-28",
+          "weak_match": true,
+          "top3": [
+            "P00074",
+            "P00076",
+            "P00075"
+          ],
+          "top_rerank_score": -7.2969,
+          "expansions": [
+            "electric kick scooter for adults",
+            "folding battery powered scooter",
+            "rechargeable e-scooter commuter"
+          ]
+        },
+        {
+          "id": "p-zero-29",
+          "weak_match": true,
+          "top3": [
+            "P00310",
+            "P01119",
+            "P00309"
+          ],
+          "top_rerank_score": -8.8381,
+          "expansions": [
+            "international travel power adapter",
+            "worldwide multi-country plug adapter",
+            "all-in-one travel outlet converter"
+          ]
+        },
+        {
+          "id": "p-zero-30",
+          "weak_match": true,
+          "top3": [
+            "P01364",
+            "P01500",
+            "P00512"
+          ],
+          "top_rerank_score": -5.9274,
+          "expansions": [
+            "trekking poles for hiking",
+            "collapsible hiking walking sticks",
+            "adjustable lightweight trekking poles"
+          ]
+        },
+        {
+          "id": "p-neg-01",
+          "weak_match": false,
+          "top3": [
+            "P00660",
+            "P00659",
+            "P00847"
+          ],
+          "top_rerank_score": 2.3504,
+          "expansions": [
+            "wired over-ear headphones",
+            "corded headphones with 3.5mm jack",
+            "wired stereo headphones with cable"
+          ],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-02",
+          "weak_match": true,
+          "top3": [
+            "P00478",
+            "P01407",
+            "P00161"
+          ],
+          "top_rerank_score": -9.4544,
+          "expansions": [
+            "standing desk adjustable height",
+            "sit stand desk electric",
+            "stand up desk workstation"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-neg-03",
+          "weak_match": false,
+          "top3": [
+            "P01029",
+            "P01028",
+            "P01030"
+          ],
+          "top_rerank_score": 2.2854,
+          "expansions": [
+            "membrane keyboard quiet keys",
+            "low profile scissor switch keyboard",
+            "slim wireless keyboard soft quiet typing"
+          ],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-neg-04",
+          "weak_match": false,
+          "top3": [
+            "P00694",
+            "P00695",
+            "P00429"
+          ],
+          "top_rerank_score": 6.8301,
+          "expansions": [
+            "fragrance-free face moisturizer",
+            "unscented daily moisturizing cream",
+            "hypoallergenic moisturizer for sensitive skin"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-neg-05",
+          "weak_match": false,
+          "top3": [
+            "P00504",
+            "P00506",
+            "P00505"
+          ],
+          "top_rerank_score": 3.9747,
+          "expansions": [
+            "trail running shoes",
+            "off-road running shoes with aggressive grip",
+            "rugged trail runners for dirt and rocky terrain"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-neg-06",
+          "weak_match": false,
+          "top3": [
+            "P01109",
+            "P01108",
+            "P01107"
+          ],
+          "top_rerank_score": 3.5907,
+          "expansions": [
+            "chemical sunscreen lotion",
+            "organic filter sunscreen avobenzone octocrylene",
+            "lightweight sunscreen no white cast"
+          ],
+          "ndcg@10": 0.0
+        },
+        {
+          "id": "p-price-01",
+          "weak_match": false,
+          "top3": [
+            "P00305",
+            "P00205",
+            "P01027"
+          ],
+          "top_rerank_score": 6.9415,
+          "expansions": [
+            "cordless bluetooth keyboard",
+            "rechargeable wireless computer keyboard",
+            "slim keyboard with USB receiver"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-02",
+          "weak_match": false,
+          "top3": [
+            "P01332",
+            "P01334",
+            "P01331"
+          ],
+          "top_rerank_score": 8.7231,
+          "expansions": [
+            "active noise cancelling headphones",
+            "over-ear ANC wireless headphones",
+            "headphones with noise reduction"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-03",
+          "weak_match": false,
+          "top3": [
+            "P01048",
+            "P00812",
+            "P01045"
+          ],
+          "top_rerank_score": 6.7349,
+          "expansions": [
+            "non-slip exercise yoga mat",
+            "workout mat for yoga and pilates",
+            "cushioned fitness mat for floor exercises"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-04",
+          "weak_match": false,
+          "top3": [
+            "P00655",
+            "P01173",
+            "P01172"
+          ],
+          "top_rerank_score": 5.5123,
+          "expansions": [
+            "ergonomic desk chair",
+            "adjustable swivel office chair",
+            "computer chair with lumbar support"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-05",
+          "weak_match": false,
+          "top3": [
+            "P01020",
+            "P01019",
+            "P01180"
+          ],
+          "top_rerank_score": 6.9627,
+          "expansions": [
+            "stainless steel vacuum insulated bottle",
+            "double wall thermos water bottle",
+            "leak proof insulated drink flask"
+          ],
+          "ndcg@10": 1.0
+        },
+        {
+          "id": "p-price-06",
+          "weak_match": false,
+          "top3": [
+            "P00161",
+            "P00162",
+            "P01407"
+          ],
+          "top_rerank_score": 5.0964,
+          "expansions": [
+            "adjustable height desk",
+            "sit stand desk",
+            "electric height adjustable desk"
+          ],
+          "ndcg@10": 1.0
+        }
+      ]
+    }
+  ]
+}

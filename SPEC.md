@@ -5,7 +5,10 @@
 reranked with Cohere Rerank."
 Learning goal: show, with measured numbers, when BM25 wins, when dense search wins, how
 RRF fusion combines them, and how much reranking adds. Every feature serves that goal.
-This project uses NO LLM and makes NO Anthropic API calls.
+This project used NO LLM and made NO Anthropic API calls through phase 8. Amended
+2026-11-26 after the week-3 retrieval review (docs/DECISIONS.md D-025): ONE optional use of the
+Claude API is allowed, query expansion (§7a). It is off by default, needs ANTHROPIC_API_KEY,
+is cached on disk, and never runs in the default test suite. Nothing else may call an LLM.
 
 ## 1. Tech stack
 - Python 3.12, `uv`, all versions pinned in the lockfile.
@@ -16,6 +19,7 @@ This project uses NO LLM and makes NO Anthropic API calls.
   `Xenova/ms-marco-MiniLM-L-6-v2` (small, default) and `BAAI/bge-reranker-base`
   (larger, better, optional). Verify exact names with
   `TextCrossEncoder.list_supported_models()` before using them.
+- `anthropic` SDK for the optional LLM query expansion (§7a; off by default).
 - `cohere` SDK for Cohere Rerank (optional; works with a free trial key).
   The rerank model name comes from config; verify the current model name in the
   installed SDK/docs before using it.
@@ -78,6 +82,12 @@ COHERE_RERANK_MODEL=rerank-v5.0-pro, COHERE_DOC_FORMAT=text|yaml (default text),
 BM25_STEMMING=false, RERANK_TIMEOUT_S=10, RERANK_MAX_DOC_TOKENS=256,
 TOP_K=10, MAX_TOP_K=50, MAX_QUERY_CHARS=200, FUZZY_BRAND_THRESHOLD=85,
 LOG_LEVEL, LOG_FORMAT=json|console.
+Added after the week-3 review: PROBES_PATH=./data/probe_queries.yaml,
+ABSTAIN_MODE=flag|hide|off (default flag), ABSTAIN_THRESHOLD_LOCAL / ABSTAIN_THRESHOLD_COHERE
+(defaults = the dev-tuned thresholds in docs/eval/final_config.json),
+PARSE_QUERY_FILTERS=true, QUERY_EXPANSION=off|multi_query|hyde|both (default off),
+ANTHROPIC_API_KEY (optional), QUERY_EXPANSION_MODEL=claude-sonnet-5-5, QUERY_EXPANSION_N=3,
+QUERY_EXPANSION_TIMEOUT_S=30, QUERY_EXPANSION_CACHE_PATH=./.cache/query_expansion.jsonl.
 Fail at startup with a clear message for invalid or missing settings.
 
 ## 4. Synthetic catalog (deterministic, seeded)
@@ -147,8 +157,28 @@ Fail at startup with a clear message for invalid or missing settings.
 - Fuzzy brand correction: compare query tokens to the brand vocabulary with rapidfuzz;
   above FUZZY_BRAND_THRESHOLD, add the corrected brand token to the BM25 query (keep the
   original too) and report the correction in the result ("showing results for nordwave").
-- Filters come only from explicit request parameters in this POC (no parsing of
-  "under $50" from text); document text-based filter extraction as a next step.
+- Price and stock constraints in the query text become filters (D-027, PARSE_QUERY_FILTERS):
+  "under $50", "below 50 dollars", "over 100", "$20-$40", "between 20 and 50", "in stock".
+  A number is a price only with a currency marker, or when it ends the query or a connector
+  word follows ("under 50 oz", "at least 4 stars", "over 2 seats" are NOT prices). The phrase
+  is removed from the text that retrieval and reranking see; explicit filter parameters win
+  over the text (with a notice); a contradiction is ignored (with a notice). The applied
+  constraints are returned as `query_filters`.
+- Negation ("not wireless", "instead of sitting") is NOT handled in code; it is measured by
+  the probe set (§14) and is helped only by LLM query expansion (§7a).
+
+## 7a. Optional LLM query expansion (D-025)
+- Purpose: raise candidate recall for natural-language queries (the review's issue 1: a
+  reranker only reorders what retrieval found).
+- One Claude API call per query (QUERY_EXPANSION_MODEL, structured JSON output, low effort,
+  server-side refusal fallback) returns N short paraphrases and one hypothetical ideal product
+  listing. `multi_query`: BM25 + dense search per paraphrase. `hyde`: dense search with the
+  hypothetical listing embedded as a document. `both`: both. All lists are fused with RRF
+  (§9) whatever FUSION_METHOD says. The reranker still sees the original query.
+- Applies to hybrid modes only; never to exact SKUs or queries containing digits (model
+  numbers and sizes are BM25's job). Answers are cached on disk (model + prompt version + N +
+  query). Any API error, refusal or timeout: search without expansion, with a notice.
+- Without ANTHROPIC_API_KEY, asking for expansion is a user error (ANTHROPIC_KEY_MISSING).
 
 ## 8. Retrieval
 - Filters (brand, category, min_price, max_price, in_stock, min_rating) are validated
@@ -191,6 +221,10 @@ Fail at startup with a clear message for invalid or missing settings.
   clear error if COHERE_API_KEY is missing.
 - Graceful degradation: if the reranker fails or times out, return the fused order,
   mark `reranked=false` with a reason; search never fails because of the reranker.
+- Abstention (D-026): when the results were reranked and the top rerank score is below the
+  reranker's dev-tuned threshold, ABSTAIN_MODE=flag keeps the results and sets
+  `weak_match=true` with a notice (default: the local threshold also flags ~24% of real
+  queries, so hiding would hurt); `hide` returns no hits; `off` disables it.
 - Final ranking keeps the reranker score and the pre-rerank rank for --explain.
 
 ## 11. Framework parity (optional phase)
@@ -204,7 +238,8 @@ in the installed versions before writing code; they change often.
 bm25 | dense | hybrid | hybrid_rerank (default). The service returns SearchResult:
 hits [{product_id, sku, title, brand, price, in_stock, final_score, bm25_rank,
 dense_rank, fused_rank, rerank_score}], mode, match_type, corrections, notices,
-reranked, stage_latency_ms {analyze, bm25, embed, dense, fusion, rerank}, total_ms.
+reranked, weak_match, query_filters, expansions,
+stage_latency_ms {analyze, expand, bm25, embed, dense, fusion, rerank}, total_ms.
 
 ## 13. CLI (`shopsearch`)
 - `generate [--size N] [--seed S]`
@@ -212,10 +247,12 @@ reranked, stage_latency_ms {analyze, bm25, embed, dense, fusion, rerank}, total_
   catalog hash, embedding model, dim; skips if the catalog hash is unchanged)
 - `search "QUERY" [--mode M] [--reranker local|cohere|none] [--brand B] [--category C]
   [--min-price X] [--max-price Y] [--in-stock] [--min-rating R] [--top-k N] [--explain]
-  [--json]`
+  [--expand off|multi_query|hyde|both] [--json]`
 - `compare "QUERY"` — prints bm25, dense, hybrid, hybrid_rerank top-5 side by side
   (best demo command)
-- `eval [--split dev|test] [--compare] [--reranker ...]`
+- `eval [--split dev|test] [--compare] [--reranker ...]`; also `eval --split test --config
+  shipped`, `eval --split dev --expansion`, `eval --probes`, `eval --report` (§14)
+- `golden probes` — validate data/probe_queries.yaml
 - `stats` — product count, brands, categories, index manifest, model names
 - `golden check [--issues-only]` — validate golden queries against the catalog: rule match
   counts, unknown attribute keys/values, unanswerable/broad queries, synonym-term document
@@ -246,9 +283,21 @@ Friendly errors: index missing (suggest `shopsearch index`), index/model mismatc
   and both are recorded in docs/EVALUATION.md. For bm25, dense and hybrid the zero_result
   metric is reported as n/a.
 - Cohere eval runs are cached to disk so re-running eval doesn't spend trial quota.
+- Added after the week-3 review (none of these changes final_config.json):
+  - `eval --split test --config shipped` (D-029): the shipped defaults end to end (no
+    overrides) as POST-HOC rows, clearly labelled and never used for selection; every row in
+    README/EVALUATION names its fusion and stemming and has a one-command reproduction.
+  - 95% bootstrap confidence intervals per run and paired-bootstrap CIs for key differences.
+  - `eval --split dev --expansion` (D-025): expansion off vs multi_query / hyde / both on dev;
+    chosen only if hybrid_rrf NDCG@10 gains > 0.005 and exact_sku / partial_model do not drop
+    by more than 0.005.
+  - `eval --probes` (D-028): data/probe_queries.yaml (30 zero-result, half "hard"; negation;
+    price-in-text), separate from the frozen golden set and never tuned on: weak-match rate on
+    zero-result vs answerable probes, negation NDCG@10, price NDCG@10 and constraint
+    satisfaction@5 with query-text filter parsing on vs off.
 
 ## 15. FastAPI (last phase, thin wrapper over service.py)
-- GET /search with the same parameters as the CLI (validated query params),
+- GET /search with the same parameters as the CLI (validated query params, incl. `expand`),
   GET /products/{product_id}, GET /health (indexes loaded, models loaded), GET /stats.
   Added for the demo page (D-024): GET /compare (every mode side by side, as the CLI's
   `compare`) and GET /evaluation (the saved test-split results).
@@ -309,3 +358,5 @@ Friendly errors: index missing (suggest `shopsearch index`), index/model mismatc
 7. Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md.
 8. FastAPI layer + demo page at /ui (§15).
 9. (Optional) Framework parity with LangChain and LlamaIndex.
+10. Week-3 review fixes (2026-11-26): optional LLM query expansion, abstention flag, price/stock
+    from query text, shipped-default eval rows + confidence intervals, probe set.

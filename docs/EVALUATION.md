@@ -39,6 +39,83 @@ written by hand.
 
 <!-- BEGIN GENERATED (shopsearch eval --report) -->
 
+### Shipped defaults on the test split (post-hoc, D-029)
+
+What users get with no overrides (the `.env.example` defaults). Run *after* the frozen final-config test run below, only to describe the shipped system; nothing was chosen from it. Reproduce: `uv run shopsearch eval --split test --config shipped`.
+Created 2026-11-26T14:32:45+00:00; settings `{'embedding_model': 'BAAI/bge-small-en-v1.5', 'local_rerank_model': 'Xenova/ms-marco-MiniLM-L-6-v2', 'cohere_rerank_model': 'rerank-v5.0-pro', 'candidates_per_retriever': 50, 'rrf_k': 60, 'rerank_candidates': 25, 'bm25_k1': 1.5, 'bm25_b': 0.75, 'bm25_title_boost': 2, 'bm25_brand_boost': 2, 'bm25_stemming': False, 'embed_query_prefix': 'Represent this sentence for searching relevant passages: ', 'rerank_max_doc_tokens': 256, 'fusion_method': 'rrf', 'abstain_mode': 'flag', 'parse_query_filters': True, 'query_expansion': 'off', 'query_expansion_model': 'claude-sonnet-5-5', 'query_expansion_n': 3}`.
+
+### Shipped defaults: overall (answerable queries)
+
+| run | config | hit@1 | hit@5 | mrr@10 | ndcg@10 | recall@50 | ndcg@10 95% CI |
+|---|---|---|---|---|---|---|---|
+| bm25 | stemming off | 0.840 | 0.860 | 0.848 | 0.772 | 0.829 | 0.668 to 0.866 |
+| dense | - | 0.880 | 0.940 | 0.910 | 0.855 | 0.917 | 0.776 to 0.923 |
+| hybrid_rrf | rrf, stemming off | 0.920 | 0.940 | 0.932 | 0.863 | 0.909 | 0.791 to 0.931 |
+| hybrid_convex | convex, stemming off | 0.900 | 0.940 | 0.917 | 0.856 | 0.910 | 0.777 to 0.928 |
+| hybrid_rerank_local | rrf, stemming off | 0.940 | 0.960 | 0.947 | 0.901 | 0.909 | 0.837 to 0.958 |
+| hybrid_rerank_cohere | rrf, stemming off | 0.960 | **0.980** | 0.967 | 0.926 | 0.909 | 0.868 to 0.975 |
+| hybrid_rrf+multi_query | rrf, stemming off, expansion multi_query | **0.980** | **0.980** | **0.980** | 0.934 | **0.949** | 0.883 to 0.972 |
+| hybrid_rerank_local+multi_query | rrf, stemming off, expansion multi_query | 0.940 | 0.960 | 0.950 | 0.920 | **0.949** | 0.857 to 0.971 |
+| hybrid_rerank_cohere+multi_query | rrf, stemming off, expansion multi_query | **0.980** | **0.980** | **0.980** | **0.954** | **0.949** | 0.904 to 0.989 |
+
+### Shipped defaults: is the difference real? (NDCG@10, paired bootstrap over queries)
+
+| difference (ndcg@10) | mean | 95% CI (paired bootstrap) | significant? |
+|---|---|---|---|
+| hybrid_rrf minus dense | +0.009 | -0.038 to +0.052 | no (within noise) |
+| hybrid_rrf minus bm25 | +0.092 | +0.036 to +0.158 | yes |
+| hybrid_rrf minus hybrid_convex | +0.008 | -0.011 to +0.031 | no (within noise) |
+| hybrid_rerank_local minus hybrid_rrf | +0.038 | +0.007 to +0.073 | yes |
+| hybrid_rerank_cohere minus hybrid_rrf | +0.063 | +0.027 to +0.106 | yes |
+| hybrid_rerank_cohere minus hybrid_rerank_local | +0.025 | -0.000 to +0.054 | no (within noise) |
+| hybrid_rrf+multi_query minus hybrid_rrf | +0.071 | -0.012 to +0.151 | no (within noise) |
+| hybrid_rerank_local+multi_query minus hybrid_rerank_local | +0.019 | -0.037 to +0.067 | no (within noise) |
+| hybrid_rerank_cohere+multi_query minus hybrid_rerank_cohere | +0.028 | -0.032 to +0.084 | no (within noise) |
+
+### Shipped defaults: NDCG@10 per query type (main result)
+
+| query type | bm25 | dense | hybrid_rrf | hybrid_convex | hybrid_rerank_local | hybrid_rerank_cohere | hybrid_rrf+multi_query | hybrid_rerank_local+multi_query | hybrid_rerank_cohere+multi_query |
+|---|---|---|---|---|---|---|---|---|---|
+| exact_sku (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| partial_model (n=6) | **1.000** | 0.938 | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| brand_category (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | 0.954 | **1.000** | **1.000** |
+| semantic (n=8) | 0.503 | 0.680 | 0.645 | 0.577 | 0.667 | 0.752 | **0.946** | 0.807 | 0.919 |
+| attribute (n=5) | 0.917 | 0.823 | 0.931 | 0.924 | 0.932 | **0.951** | 0.933 | 0.932 | 0.944 |
+| filtered (n=5) | **1.000** | 0.942 | 0.974 | **1.000** | **1.000** | **1.000** | 0.987 | **1.000** | **1.000** |
+| typo (n=7) | 0.883 | 0.884 | 0.991 | 0.988 | 0.960 | **1.000** | 0.769 | 0.828 | 0.857 |
+| spelling_variant (n=4) | 0.489 | 0.969 | 0.695 | 0.715 | **1.000** | **1.000** | 0.945 | 0.989 | 0.989 |
+| synonym (n=5) | 0.166 | 0.552 | 0.552 | 0.552 | 0.670 | 0.707 | 0.920 | 0.825 | **0.938** |
+| **all answerable** | 0.772 | 0.855 | 0.863 | 0.856 | 0.901 | 0.926 | 0.934 | 0.920 | **0.954** |
+
+### Shipped defaults: Recall@50 per query type (candidate generation)
+
+| query type | bm25 | dense | hybrid_rrf | hybrid_convex | hybrid_rerank_local | hybrid_rerank_cohere | hybrid_rrf+multi_query | hybrid_rerank_local+multi_query | hybrid_rerank_cohere+multi_query |
+|---|---|---|---|---|---|---|---|---|---|
+| exact_sku (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| partial_model (n=6) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| brand_category (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| semantic (n=8) | 0.450 | 0.708 | 0.643 | 0.649 | 0.643 | 0.643 | **0.871** | **0.871** | **0.871** |
+| attribute (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| filtered (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| typo (n=7) | **1.000** | 0.983 | **1.000** | **1.000** | **1.000** | **1.000** | 0.903 | 0.903 | 0.903 |
+| spelling_variant (n=4) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| synonym (n=5) | 0.169 | 0.662 | 0.662 | 0.662 | 0.662 | 0.662 | **0.833** | **0.833** | **0.833** |
+| **all answerable** | 0.829 | 0.917 | 0.909 | 0.910 | 0.909 | 0.909 | **0.949** | **0.949** | **0.949** |
+
+### Shipped defaults: zero-result queries (rerank modes only, D-007)
+
+| run | threshold (dev) | zero_result acc | zero_result_hard acc | false-abstain rate |
+|---|---|---|---|---|
+| bm25 | n/a | n/a | n/a | n/a |
+| dense | n/a | n/a | n/a | n/a |
+| hybrid_rrf | n/a | n/a | n/a | n/a |
+| hybrid_convex | n/a | n/a | n/a | n/a |
+| hybrid_rerank_local | -1.5592 | 1.000 | 1.000 | 0.240 |
+| hybrid_rerank_cohere | 0.1269 | 1.000 | 1.000 | 0.040 |
+| hybrid_rrf+multi_query | n/a | n/a | n/a | n/a |
+| hybrid_rerank_local+multi_query | -1.5592 | 1.000 | 0.750 | 0.240 |
+| hybrid_rerank_cohere+multi_query | 0.1269 | 1.000 | 1.000 | 0.040 |
+
 ### Configuration used for the test split
 
 - Final overrides chosen on dev: `{'fusion_method': 'convex', 'bm25_stemming': True}`
@@ -48,19 +125,31 @@ written by hand.
 - Settings: `{'embedding_model': 'BAAI/bge-small-en-v1.5', 'local_rerank_model': 'Xenova/ms-marco-MiniLM-L-6-v2', 'cohere_rerank_model': 'rerank-v5.0-pro', 'candidates_per_retriever': 50, 'rrf_k': 60, 'rerank_candidates': 25, 'bm25_k1': 1.5, 'bm25_b': 0.75, 'bm25_title_boost': 2, 'bm25_brand_boost': 2, 'bm25_stemming': False, 'embed_query_prefix': 'Represent this sentence for searching relevant passages: ', 'rerank_max_doc_tokens': 256}`
 - Cohere API calls during this run: 53 (others came from the disk cache)
 - Queries not reranked (fallback to fused order): none
+- Reproduce: `uv run shopsearch eval --split test` (reads final_config.json).
 
-### Test split: overall (answerable queries)
+### Test split (final config): overall (answerable queries)
 
-| run | hit@1 | hit@5 | mrr@10 | ndcg@10 | recall@50 |
-|---|---|---|---|---|---|
-| bm25 | 0.840 | 0.860 | 0.848 | 0.771 | 0.831 |
-| dense | 0.880 | 0.940 | 0.910 | 0.855 | **0.917** |
-| hybrid_rrf | 0.920 | 0.940 | 0.932 | 0.866 | 0.910 |
-| hybrid_convex | 0.900 | 0.920 | 0.913 | 0.852 | 0.911 |
-| hybrid_rerank_local | 0.920 | 0.940 | 0.929 | 0.896 | 0.911 |
-| hybrid_rerank_cohere | **0.980** | **1.000** | **0.987** | **0.925** | 0.911 |
+| run | config | hit@1 | hit@5 | mrr@10 | ndcg@10 | recall@50 | ndcg@10 95% CI |
+|---|---|---|---|---|---|---|---|
+| bm25 | stemming on | 0.840 | 0.860 | 0.848 | 0.771 | 0.831 | 0.667 to 0.866 |
+| dense | - | 0.880 | 0.940 | 0.910 | 0.855 | **0.917** | 0.776 to 0.923 |
+| hybrid_rrf | rrf, stemming on | 0.920 | 0.940 | 0.932 | 0.866 | 0.910 | 0.794 to 0.931 |
+| hybrid_convex | convex, stemming on | 0.900 | 0.920 | 0.913 | 0.852 | 0.911 | 0.774 to 0.926 |
+| hybrid_rerank_local | convex, stemming on | 0.920 | 0.940 | 0.929 | 0.896 | 0.911 | 0.824 to 0.958 |
+| hybrid_rerank_cohere | convex, stemming on | **0.980** | **1.000** | **0.987** | **0.925** | 0.911 | 0.869 to 0.972 |
 
-### Test split: NDCG@10 per query type (main result)
+### Test split (final config): is the difference real? (NDCG@10, paired bootstrap over queries)
+
+| difference (ndcg@10) | mean | 95% CI (paired bootstrap) | significant? |
+|---|---|---|---|
+| hybrid_rrf minus hybrid_convex | +0.015 | -0.009 to +0.046 | no (within noise) |
+| hybrid_rrf minus dense | +0.012 | -0.037 to +0.060 | no (within noise) |
+| hybrid_rrf minus bm25 | +0.096 | +0.037 to +0.163 | yes |
+| hybrid_rerank_local minus hybrid_convex | +0.045 | +0.013 to +0.082 | yes |
+| hybrid_rerank_cohere minus hybrid_convex | +0.073 | +0.035 to +0.117 | yes |
+| hybrid_rerank_cohere minus hybrid_rerank_local | +0.028 | +0.003 to +0.057 | yes |
+
+### Test split (final config): NDCG@10 per query type (main result)
 
 | query type | bm25 | dense | hybrid_rrf | hybrid_convex | hybrid_rerank_local | hybrid_rerank_cohere |
 |---|---|---|---|---|---|---|
@@ -75,22 +164,7 @@ written by hand.
 | synonym (n=5) | 0.166 | 0.552 | 0.552 | 0.552 | 0.670 | **0.707** |
 | **all answerable** | 0.771 | 0.855 | 0.866 | 0.852 | 0.896 | **0.925** |
 
-### Test split: Hit@1 per query type
-
-| query type | bm25 | dense | hybrid_rrf | hybrid_convex | hybrid_rerank_local | hybrid_rerank_cohere |
-|---|---|---|---|---|---|---|
-| exact_sku (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
-| partial_model (n=6) | **1.000** | 0.833 | **1.000** | **1.000** | **1.000** | **1.000** |
-| brand_category (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
-| semantic (n=8) | 0.625 | 0.750 | 0.750 | 0.625 | 0.750 | **1.000** |
-| attribute (n=5) | **1.000** | 0.800 | **1.000** | **1.000** | **1.000** | **1.000** |
-| filtered (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
-| typo (n=7) | 0.857 | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
-| spelling_variant (n=4) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
-| synonym (n=5) | 0.200 | 0.600 | 0.600 | 0.600 | 0.600 | **0.800** |
-| **all answerable** | 0.840 | 0.880 | 0.920 | 0.900 | 0.920 | **0.980** |
-
-### Test split: Recall@50 per query type (candidate generation)
+### Test split (final config): Recall@50 per query type (candidate generation)
 
 | query type | bm25 | dense | hybrid_rrf | hybrid_convex | hybrid_rerank_local | hybrid_rerank_cohere |
 |---|---|---|---|---|---|---|
@@ -105,7 +179,7 @@ written by hand.
 | synonym (n=5) | 0.169 | **0.662** | **0.662** | **0.662** | **0.662** | **0.662** |
 | **all answerable** | 0.831 | **0.917** | 0.910 | 0.911 | 0.911 | 0.911 |
 
-### Test split: zero-result queries (rerank modes only, D-007)
+### Test split (final config): zero-result queries (rerank modes only, D-007)
 
 | run | threshold (dev) | zero_result acc | zero_result_hard acc | false-abstain rate |
 |---|---|---|---|---|
@@ -116,7 +190,22 @@ written by hand.
 | hybrid_rerank_local | -1.5592 | 1.000 | 1.000 | 0.240 |
 | hybrid_rerank_cohere | 0.1269 | 1.000 | 1.000 | 0.040 |
 
-### Test split: latency per stage (p50 / p95 ms)
+### Test split (final config): Hit@1 per query type
+
+| query type | bm25 | dense | hybrid_rrf | hybrid_convex | hybrid_rerank_local | hybrid_rerank_cohere |
+|---|---|---|---|---|---|---|
+| exact_sku (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| partial_model (n=6) | **1.000** | 0.833 | **1.000** | **1.000** | **1.000** | **1.000** |
+| brand_category (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| semantic (n=8) | 0.625 | 0.750 | 0.750 | 0.625 | 0.750 | **1.000** |
+| attribute (n=5) | **1.000** | 0.800 | **1.000** | **1.000** | **1.000** | **1.000** |
+| filtered (n=5) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| typo (n=7) | 0.857 | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| spelling_variant (n=4) | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** | **1.000** |
+| synonym (n=5) | 0.200 | 0.600 | 0.600 | 0.600 | 0.600 | **0.800** |
+| **all answerable** | 0.840 | 0.880 | 0.920 | 0.900 | 0.920 | **0.980** |
+
+### Test split (final config): latency per stage (p50 / p95 ms)
 
 | run (p50 / p95 ms) | embed | dense | bm25 | fusion | rerank | total |
 |---|---|---|---|---|---|---|
@@ -126,6 +215,34 @@ written by hand.
 | hybrid_convex | 0.0 / 0.0 | 5.9 / 30.7 | 0.5 / 1.3 | 0.4 / 0.6 | - | 7.4 / 31.5 |
 | hybrid_rerank_local | 0.0 / 0.0 | 11.8 / 65.0 | 0.6 / 3.0 | 0.5 / 2.5 | 578.6 / 700.4 | 591.4 / 701.5 |
 | hybrid_rerank_cohere | 0.0 / 0.0 | 4.8 / 29.6 | 0.4 / 1.2 | 0.3 / 0.4 | 6659.1 / 6753.5 | 6663.7 / 6755.3 |
+
+### Probe set (data/probe_queries.yaml, D-028; held out, never tuned on)
+
+30 zero-result probes (15 hard), 6 negation, 6 price-in-text. *Weak* = best rerank score below the dev threshold; *price ok@5* = share of the top 5 meeting the price/stock constraint. Reproduce: `uv run shopsearch eval --probes`.
+
+| run | zero weak | zero clear weak | zero hard weak | answerable weak | negation ndcg@10 | price ndcg@10 | price ok@5 |
+|---|---|---|---|---|---|---|---|
+| hybrid_rerank_local | 0.833 | 1.000 | 0.667 | 0.083 | 0.330 | 1.000 | 1.000 |
+| hybrid_rerank_cohere | 0.900 | 1.000 | 0.800 | 0.000 | 0.552 | 1.000 | 1.000 |
+| hybrid_rrf | n/a | n/a | n/a | n/a | 0.277 | 1.000 | 1.000 |
+| hybrid_rerank_local [parse_query_filters=False] | 0.833 | 1.000 | 0.667 | 0.083 | 0.330 | 0.499 | 0.467 |
+| hybrid_rerank_local+multi_query | 0.833 | 1.000 | 0.667 | 0.083 | 0.500 | 1.000 | 1.000 |
+
+### Dev split: LLM query expansion study (D-025)
+
+Model `claude-sonnet-5-5`, 3 paraphrases. Decided on `hybrid_rrf`: **chose `multi_query`** (dev ndcg@10 +0.0274 over off). Guard (NDCG@10 change vs off): multi_query: exact_sku +0.000, partial_model +0.000; hyde: exact_sku +0.000, partial_model +0.000; both: exact_sku +0.000, partial_model +0.000.
+Reproduce: `uv run shopsearch eval --split dev --expansion` (cached answers are free).
+
+| dev run | ndcg@10 | recall@50 | semantic ndcg | synonym ndcg | semantic R@50 | synonym R@50 | exact_sku ndcg | partial_model ndcg | API calls |
+|---|---|---|---|---|---|---|---|---|---|
+| hybrid_rrf [query_expansion='off'] | 0.890 | 0.939 | 0.713 | 0.844 | 0.723 | 0.870 | 1.000 | 0.893 | 0 |
+| hybrid_rrf [query_expansion='multi_query'] | 0.918 | 0.974 | 0.908 | 0.868 | 0.937 | 0.895 | 1.000 | 0.893 | 48 |
+| hybrid_rrf [query_expansion='hyde'] | 0.917 | 0.958 | 0.777 | 0.972 | 0.857 | 0.864 | 1.000 | 0.893 | 0 |
+| hybrid_rrf [query_expansion='both'] | 0.914 | 0.974 | 0.893 | 0.873 | 0.937 | 0.894 | 1.000 | 0.893 | 0 |
+| hybrid_rerank_local [query_expansion='off'] | 0.919 | 0.939 | 0.747 | 0.833 | 0.723 | 0.870 | 1.000 | 0.917 | 0 |
+| hybrid_rerank_local [query_expansion='multi_query'] | 0.948 | 0.974 | 0.854 | 0.959 | 0.937 | 0.895 | 1.000 | 0.917 | 0 |
+| hybrid_rerank_local [query_expansion='hyde'] | 0.929 | 0.958 | 0.755 | 0.892 | 0.857 | 0.864 | 1.000 | 0.917 | 0 |
+| hybrid_rerank_local [query_expansion='both'] | 0.951 | 0.974 | 0.854 | 0.982 | 0.937 | 0.894 | 1.000 | 0.917 | 0 |
 
 ### Dev split: knob decisions (one at a time)
 
@@ -290,3 +407,88 @@ small (4 and 4 test queries).
 - **Method lesson:** a dev-selected fusion knob (convex) reversed on test. With ~50 answerable
   queries per split, gains under ~0.02 NDCG should not be trusted, and the simpler, scale-robust
   default (RRF) is preferable.
+
+### 8. After the week-3 review (2026-11-26)
+
+**The shipped default now has its own end-to-end rows** (D-029; tables "Shipped defaults" above,
+post-hoc, nothing tuned on them). The earlier rerank rows sat on convex + stemming, which the
+API/demo do not ship. With the shipped RRF + stemming off:
+
+| run | config | NDCG@10 | 95% CI | Hit@1 |
+|---|---|---|---|---|
+| hybrid_rrf | rrf, stemming off | 0.863 | 0.791 to 0.931 | 0.920 |
+| + local MiniLM | rrf, stemming off | 0.901 | 0.837 to 0.958 | 0.940 |
+| + Cohere | rrf, stemming off | 0.926 | 0.868 to 0.975 | 0.960 |
+
+- The rerank gains hold on the shipped input: **+0.038 local and +0.063 Cohere over RRF**, both
+  with paired-bootstrap CIs above zero. They are a little smaller than the +0.044 / +0.073 measured
+  over convex, because RRF is the stronger input.
+- **Cohere vs local (+0.025) is not significant** on the shipped config (CI −0.000 to +0.054); on
+  the final config it just was (+0.003 to +0.057). With 50 answerable queries, read it as "Cohere is
+  probably a bit better", not as a measured gap.
+- **RRF vs convex is within noise either way** (+0.015 on the final config, +0.008 on the shipped
+  one, both CIs crossing zero). This confirms the reading of §3: the dev-selected convex "win"
+  (+0.019) was never a real difference.
+- **Hybrid vs dense is within noise overall** (+0.009, CI −0.038 to +0.052); hybrid's value is that
+  it never collapses on a type (dense loses partial model numbers, BM25 loses synonyms and spelling
+  variants), not a large mean gain.
+- Recall@50 is identical before and after reranking (0.909): reranking does not move the recall
+  ceiling the review pointed at. Query expansion does (next point).
+- Zero-result detection on the shipped config matches the final config: both rerankers flag all 8
+  test zero-result queries; the local threshold also flags 24% of answerable queries, Cohere 4%.
+  That is why the service now **flags** weak matches by default instead of hiding them (D-026).
+
+**LLM query expansion (D-025), dev study** (`eval --split dev --expansion`, model
+`claude-sonnet-5-5`, 3 paraphrases, 48 Claude calls; SKU and digit queries are never expanded):
+
+| run (dev) | off | multi_query | hyde | both |
+|---|---|---|---|---|
+| hybrid_rrf NDCG@10 | 0.890 | **0.918** | 0.917 | 0.914 |
+| hybrid_rerank_local NDCG@10 | 0.919 | 0.948 | 0.929 | **0.951** |
+
+- Decided on hybrid_rrf: **`multi_query`, +0.027**. multi_query and hyde are a tie (0.918 vs
+  0.917); they help different types (multi_query: semantic 0.713 → 0.908; hyde: synonym 0.844 →
+  0.972). The guard held: exact_sku and partial_model change by 0.000 in every mode.
+- Cost: an uncached expansion adds **≈ 2.5 s p50 / 4.2 s p95** (one Claude call); cached repeats
+  add nothing. The default stays `off`.
+
+**Post-hoc check on test** (`eval --split test --config shipped`, rows `+multi_query`, nothing
+selected from them; 42 Claude calls, 42 Cohere calls for the new candidate sets):
+
+| run | NDCG@10 | 95% CI | Hit@1 | Recall@50 | semantic | synonym |
+|---|---|---|---|---|---|---|
+| hybrid_rrf | 0.863 | 0.791 to 0.931 | 0.920 | 0.909 | 0.645 | 0.552 |
+| hybrid_rrf + multi_query | 0.934 | 0.883 to 0.972 | 0.980 | **0.949** | **0.946** | 0.920 |
+| hybrid_rerank_local + multi_query | 0.920 | 0.857 to 0.971 | 0.940 | 0.949 | 0.807 | 0.825 |
+| hybrid_rerank_cohere + multi_query | **0.954** | 0.904 to 0.989 | **0.980** | 0.949 | 0.919 | **0.938** |
+
+- The dev gain carries over to test: **+0.071 on hybrid_rrf**, Recall@50 0.909 → 0.949, semantic
+  0.645 → 0.946, synonym 0.552 → 0.920. This is the fix for the review's issue 1: the right
+  products now reach the top 50.
+- The paired-bootstrap CIs still cross zero (+0.071: −0.012 to +0.151; with Cohere +0.028: −0.032
+  to +0.084): most queries do not change, so ~50 queries cannot prove it. Read it as a large gain
+  on the types it targets, not as a measured overall gap.
+- With expansion, the **local reranker lowers the score** (0.934 → 0.920): MiniLM reorders the
+  better candidate pool worse than RRF over the paraphrase lists. Cohere still adds +0.020.
+- Identifier types are unchanged (exact_sku and partial_model 1.000), as designed.
+- Weak-match flagging is unchanged by expansion (the reranker scores the original query): local
+  still flags 24% of answerable test queries, Cohere 4%.
+
+**Probe set (D-028)** (`eval --probes`, 42 held-out probes, shipped config; never tuned on):
+
+| run | zero-result flagged (30) | clear (15) | hard (15) | answerable flagged | negation NDCG | price NDCG | price ok@5 |
+|---|---|---|---|---|---|---|---|
+| hybrid_rerank_local | 0.833 | 1.000 | 0.667 | 0.083 | 0.330 | **1.000** | **1.000** |
+| hybrid_rerank_cohere | **0.900** | 1.000 | **0.800** | **0.000** | **0.552** | 1.000 | 1.000 |
+| hybrid_rrf | – | – | – | – | 0.277 | 1.000 | 1.000 |
+| local, query-text filters off | 0.833 | 1.000 | 0.667 | 0.083 | 0.330 | 0.499 | 0.467 |
+| local + multi_query | 0.833 | 1.000 | 0.667 | 0.083 | 0.500 | 1.000 | 1.000 |
+
+- **Price in the query text (D-027) works:** price NDCG 0.499 → 1.000 and the top-5 results that
+  meet the stated price 47% → 100% when the parser is on.
+- **Abstention is weaker than the golden 1.000 suggested:** both rerankers flag every clear
+  nonsense probe, but only 67% (local) / 80% (Cohere) of hard ones that share words with the
+  catalog ("wireless dog-walking robot"). This supports flagging, not hiding (D-026).
+- **Negation is still the weakest case** (NDCG 0.28 to 0.55). Expansion helps the local reranker
+  (0.330 → 0.500) by describing what the shopper wants; nothing handles "not X" reliably.
+

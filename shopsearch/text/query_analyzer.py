@@ -19,6 +19,7 @@ from rapidfuzz import fuzz, process
 
 from shopsearch.errors import EmptyQueryError, PunctuationOnlyQueryError, QueryTooLongError
 from shopsearch.models import SKU_PATTERN
+from shopsearch.text.query_filters import QueryFilters, extract_query_filters
 from shopsearch.text.tokenizer import tokenize, unique
 
 _SPACES = re.compile(r"\s+")
@@ -61,6 +62,18 @@ class QueryAnalysis:
     tokens: list[str]  # tokens of the cleaned query
     bm25_tokens: list[str]  # tokens + corrected brand tokens (deduplicated)
     brand_corrections: list[BrandCorrection] = field(default_factory=list)
+    search_text: str | None = None  # cleaned text minus price/stock phrases (D-027)
+    query_filters: QueryFilters | None = None  # constraints read from the query text
+
+    @property
+    def text(self) -> str:
+        """What retrieval, embedding and reranking see."""
+        return self.cleaned if self.search_text is None else self.search_text
+
+    @property
+    def has_digits(self) -> bool:
+        """Identifier/attribute-like queries (model numbers, sizes): no LLM expansion (D-025)."""
+        return any(ch.isdigit() for ch in self.text)
 
     @property
     def corrections(self) -> list[str]:
@@ -76,7 +89,9 @@ class QueryAnalyzer:
         fuzzy_threshold: float,
         known_terms: Collection[str] = (),
         stemming: bool = False,
+        parse_filters: bool = False,
     ) -> None:
+        self._parse_filters = parse_filters
         self._brands = sorted(set(brands))
         self._brand_keys = [b.lower() for b in self._brands]
         self._max_chars = max_chars
@@ -103,16 +118,30 @@ class QueryAnalyzer:
                 corrections.append(BrandCorrection(token, self._brands[index], float(score)))
         return corrections
 
+    def bm25_tokens_for(self, text: str) -> list[str]:
+        """BM25 query tokens for an extra query text (an expansion paraphrase)."""
+        return unique(tokenize(text, stemming=self._stemming))
+
     def analyze(self, text: str) -> QueryAnalysis:
         cleaned = clean_query(text, self._max_chars)
         upper = cleaned.upper()
         sku = upper if SKU_PATTERN.match(upper) else None
-        tokens = tokenize(cleaned)  # unstemmed: fuzzy matching works on surface forms
+        search_text: str | None = None
+        query_filters: QueryFilters | None = None
+        if self._parse_filters and sku is None:
+            remaining, found = extract_query_filters(cleaned)
+            if not found.is_empty():
+                search_text, query_filters = remaining, found
+        base = cleaned if search_text is None else search_text
+        tokens = tokenize(base)  # unstemmed: fuzzy matching works on surface forms
         corrections = self._correct_brands(tokens)
         extra = [t for c in corrections for t in tokenize(c.brand)]
         bm25_tokens = (
-            tokenize(" ".join([cleaned, *extra]), stemming=True)
+            tokenize(" ".join([base, *extra]), stemming=True)
             if self._stemming
             else unique([*tokens, *extra])
         )
-        return QueryAnalysis(text, cleaned, sku, tokens, unique(bm25_tokens), corrections)
+        return QueryAnalysis(
+            text, cleaned, sku, tokens, unique(bm25_tokens), corrections, search_text,
+            query_filters,
+        )  # fmt: skip

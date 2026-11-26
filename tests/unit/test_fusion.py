@@ -5,7 +5,15 @@ from __future__ import annotations
 import pytest
 
 from shopsearch.interfaces import Candidate
-from shopsearch.retrieval.fusion import FusedCandidate, FusionMethod, convex, fuse, min_max, rrf
+from shopsearch.retrieval.fusion import (
+    FusedCandidate,
+    FusionMethod,
+    convex,
+    fuse,
+    min_max,
+    rrf,
+    rrf_lists,
+)
 
 
 def C(pid: str, rank: int, score: float = 0.0) -> Candidate:  # noqa: N802 - short test helper
@@ -152,3 +160,36 @@ def test_fuse_dispatch_uses_weights_only_for_weighted_rrf() -> None:
     weighted = fuse("weighted_rrf", BM25, DENSE, rrf_k=60, weight_bm25=9.0, weight_dense=0.1)
     assert weighted[0].product_id == "A"
     assert weighted[0].score == pytest.approx(9 / 61)
+
+
+# ------------------------------------------------------------------ N lists (query expansion)
+def test_rrf_lists_with_one_list_per_kind_equals_rrf() -> None:
+    bm25 = [Candidate("a", 1, 9.0), Candidate("b", 2, 5.0), Candidate("c", 3, 1.0)]
+    dense = [Candidate("c", 1, 0.9), Candidate("d", 2, 0.8), Candidate("a", 3, 0.1)]
+    assert rrf_lists([("bm25", bm25), ("dense", dense)], k=60) == rrf(bm25, dense, k=60)
+
+
+def test_rrf_lists_sums_contributions_and_keeps_best_rank_per_kind() -> None:
+    original = [Candidate("a", 1, 1.0)]
+    paraphrase_bm25 = [Candidate("b", 1, 1.0), Candidate("a", 4, 0.5)]
+    dense = [Candidate("b", 2, 0.9)]
+    paraphrase_dense = [Candidate("b", 1, 0.95)]
+    fused = rrf_lists(
+        [("bm25", original), ("dense", dense), ("bm25", paraphrase_bm25),
+         ("dense", paraphrase_dense)], k=10,
+    )  # fmt: skip
+    by_id = {f.product_id: f for f in fused}
+    assert by_id["a"].bm25_rank == 1
+    assert by_id["a"].dense_rank is None
+    assert by_id["a"].bm25_contribution == pytest.approx(1 / 11 + 1 / 14)
+    assert by_id["b"].bm25_rank == 1
+    assert by_id["b"].dense_rank == 1
+    assert by_id["b"].dense_contribution == pytest.approx(1 / 12 + 1 / 11)
+    assert by_id["b"].score == pytest.approx(1 / 11 + 1 / 12 + 1 / 11)
+    assert [f.product_id for f in fused] == ["b", "a"]  # found by more lists, ranked higher
+    assert [f.rank for f in fused] == [1, 2]
+
+
+def test_rrf_lists_rejects_bad_k() -> None:
+    with pytest.raises(ValueError, match="k"):
+        rrf_lists([("bm25", [])], k=0)

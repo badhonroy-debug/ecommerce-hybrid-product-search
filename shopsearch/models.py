@@ -60,6 +60,15 @@ class RerankProvider(StrEnum):
     NONE = "none"
 
 
+class ExpansionMode(StrEnum):
+    """Optional LLM query expansion (D-025); applies to hybrid modes only."""
+
+    OFF = "off"
+    MULTI_QUERY = "multi_query"  # search with N paraphrases too, fuse every list with RRF
+    HYDE = "hyde"  # also search dense with a hypothetical ideal product description
+    BOTH = "both"
+
+
 class MatchType(StrEnum):
     EXACT_SKU = "exact_sku"
     SEARCH = "search"
@@ -112,6 +121,7 @@ class SearchRequest(_Frozen):
     filters: SearchFilters = Field(default_factory=SearchFilters)
     top_k: int | None = Field(default=None, ge=1)  # None -> settings.top_k
     reranker: RerankProvider | None = None  # None -> settings.rerank_provider
+    expansion: ExpansionMode | None = None  # None -> settings.query_expansion
     explain: bool = False
 
 
@@ -143,6 +153,7 @@ class SearchHit(_Frozen):
 
 class StageLatency(_Frozen):
     analyze: float = 0.0
+    expand: float = 0.0
     bm25: float = 0.0
     embed: float = 0.0
     dense: float = 0.0
@@ -159,6 +170,12 @@ class SearchResult(_Frozen):
     reranked: bool = False
     reranker: str | None = None  # provider that produced the final order (hybrid_rerank only)
     rerank_skipped_reason: str | None = None
+    # abstention (D-026): the best rerank score is below the dev-tuned threshold
+    weak_match: bool = False
+    # filters read from the query text ("under $50", "in stock"), already applied (D-027)
+    query_filters: SearchFilters | None = None
+    # extra searches from LLM query expansion (D-025): paraphrases and/or a HyDE description
+    expansions: list[str] = Field(default_factory=list)
     stage_latency_ms: StageLatency = Field(default_factory=StageLatency)
     total_ms: float = 0.0
 

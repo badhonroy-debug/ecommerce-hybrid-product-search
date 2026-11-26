@@ -18,6 +18,8 @@ from shopsearch.errors import ConfigError
 FusionMethod = Literal["rrf", "weighted_rrf", "convex"]
 RerankProviderName = Literal["local", "cohere", "none"]
 CohereDocFormat = Literal["text", "yaml"]
+QueryExpansionName = Literal["off", "multi_query", "hyde", "both"]
+AbstainModeName = Literal["flag", "hide", "off"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 LogFormat = Literal["json", "console"]
 
@@ -38,6 +40,7 @@ class Settings(BaseSettings):
     catalog_path: Path = Path("data/catalog.jsonl")
     golden_path: Path = Path("data/golden_queries.jsonl")
     golden_handwritten_path: Path = Path("data/golden_handwritten.yaml")
+    probes_path: Path = Path("data/probe_queries.yaml")  # held-out probe set (D-028)
     index_dir: Path = Path("indexes")
     catalog_size: int = Field(default=1500, ge=1)
     catalog_seed: int = 42
@@ -74,6 +77,23 @@ class Settings(BaseSettings):
     cohere_cache_path: Path = Path(".cache/cohere_rerank.jsonl")  # gitignored; saves trial quota
     rerank_timeout_s: float = Field(default=10.0, gt=0)
     rerank_max_doc_tokens: int = Field(default=256, ge=16)
+
+    # abstention (D-026): the top rerank score vs the per-reranker threshold tuned on dev
+    # (docs/eval/final_config.json "thresholds"; a test keeps these defaults in sync)
+    abstain_mode: AbstainModeName = "flag"  # flag: keep results, mark weak_match; hide: empty
+    abstain_threshold_local: float = -1.5592373609542847
+    abstain_threshold_cohere: float = 0.126915615
+
+    # query understanding (D-027): "under $50" / "in stock" in the query text become filters
+    parse_query_filters: bool = True
+
+    # optional LLM query expansion (D-025): multi-query paraphrases and/or HyDE, Claude API
+    query_expansion: QueryExpansionName = "off"
+    anthropic_api_key: SecretStr | None = None
+    query_expansion_model: str = Field(default="claude-sonnet-5-5", min_length=1)
+    query_expansion_n: int = Field(default=3, ge=1, le=5)
+    query_expansion_timeout_s: float = Field(default=30.0, gt=0)
+    query_expansion_cache_path: Path = Path(".cache/query_expansion.jsonl")  # gitignored
 
     # request limits
     top_k: int = Field(default=10, ge=1)
@@ -113,7 +133,8 @@ class Settings(BaseSettings):
 
     def __repr_args__(self) -> Any:  # keep secrets out of repr even if SecretStr changes
         for name, value in super().__repr_args__():
-            yield name, ("**********" if name == "cohere_api_key" and value else value)
+            secret = name in ("cohere_api_key", "anthropic_api_key")
+            yield name, ("**********" if secret and value else value)
 
 
 def _format_validation_error(exc: ValidationError) -> str:

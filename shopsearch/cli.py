@@ -17,7 +17,7 @@ from shopsearch import __version__, service
 from shopsearch.config import Settings, load_settings
 from shopsearch.errors import AppError
 from shopsearch.log import configure_logging
-from shopsearch.models import RerankProvider, SearchHit, SearchMode, SearchResult
+from shopsearch.models import ExpansionMode, RerankProvider, SearchHit, SearchMode, SearchResult
 
 app = typer.Typer(
     name="shopsearch",
@@ -131,6 +131,12 @@ def search(
     min_rating: Annotated[float | None, typer.Option("--min-rating")] = None,
     top_k: Annotated[int | None, typer.Option("--top-k", help="Results to show.")] = None,
     explain: Annotated[bool, typer.Option("--explain", help="Show per-hit ranks.")] = False,
+    expand: Annotated[
+        ExpansionMode | None,
+        typer.Option(
+            "--expand", help="LLM query expansion (hybrid modes; needs ANTHROPIC_API_KEY)."
+        ),
+    ] = None,
     as_json: Annotated[
         bool, typer.Option("--json", help="Print the raw SearchResult JSON.")
     ] = False,
@@ -149,6 +155,7 @@ def search(
         min_rating=min_rating,
         top_k=top_k,
         explain=explain,
+        expansion=expand,
     )
     with service.open_search_service(settings) as search_service:
         result = search_service.search(request)
@@ -161,8 +168,12 @@ def search(
 def _print_result(query: str, result: SearchResult) -> None:
     for correction in result.corrections:
         console.print(f"[cyan]{escape(correction)}[/]")
+    if result.weak_match:
+        console.print("[bold yellow]No strong match[/] for this query.", highlight=False)
     for notice in result.notices:
         console.print(f"[yellow]Notice:[/] {escape(notice)}", highlight=False)
+    for text in result.expansions:
+        console.print(f"[dim]also searched for: {escape(text)}[/]", highlight=False)
     title = f"{escape(query)!s} — {result.mode.value}, {result.match_type.value}"
     if not result.hits:
         console.print(f"No results for {title}.", highlight=False)
@@ -316,6 +327,18 @@ def evaluate(
     report: Annotated[
         bool, typer.Option("--report", help="Only re-render docs/EVALUATION.md from saved results.")
     ] = False,
+    config: Annotated[
+        str,
+        typer.Option(
+            "--config", help="test only: final (dev-chosen) or shipped (defaults, post-hoc)."
+        ),
+    ] = "final",
+    expansion: Annotated[
+        bool, typer.Option("--expansion", help="dev only: LLM query expansion study.")
+    ] = False,
+    probes: Annotated[
+        bool, typer.Option("--probes", help="Run the probe set (data/probe_queries.yaml).")
+    ] = False,
 ) -> None:
     """Evaluate on the golden set (SPEC §14). Tuning happens on dev only."""
     if report:
@@ -323,15 +346,23 @@ def evaluate(
         return
     if split not in ("dev", "test"):
         raise typer.BadParameter("--split must be dev or test")
+    if config not in ("final", "shipped"):
+        raise typer.BadParameter("--config must be final or shipped")
     if split == "test" and compare:
         console.print("[yellow]Note:[/] ablations run on dev only; test runs the final config.")
     rerankers = None if reranker is None else [reranker]
     summary = service.run_evaluation(
         _settings(), split=split, compare=compare, rerankers=rerankers, cohere_rpm=cohere_rpm,
         progress=lambda msg: err_console.print(f"[dim]{escape(msg)}[/]"),
+        config=config, expansion_study=expansion, probes=probes,
     )  # fmt: skip
+    if summary.kind == "probes":
+        _print_probes(summary)
+        return
+    suffix = {"shipped": " · shipped defaults (post-hoc)", "expansion": " · query expansion study"}
+    title = f"{split} split" + suffix.get(summary.kind, "")
     table = Table("run", "ndcg@10", "hit@1", "mrr@10", "recall@50", "not reranked", "cohere calls",
-                  "s", title=f"{split} split")  # fmt: skip
+                  "s", title=title)  # fmt: skip
     for run in summary.runs:
         o = run["overall"]
         fallbacks = "-" if run["not_reranked"] is None else str(run["not_reranked"])
@@ -358,11 +389,38 @@ def evaluate(
             f"thresholds: {final['thresholds']}",
             highlight=False,
         )
-    console.print(f"Cohere API calls: {summary.cohere_api_calls}")
+    if summary.expansion_decision is not None:
+        d = summary.expansion_decision
+        console.print(f"Query expansion: chose {d['chosen']!r} ({escape(d['reason'])})",
+                      highlight=False)  # fmt: skip
+    console.print(f"Cohere API calls: {summary.cohere_api_calls}; "
+                  f"query expansion API calls: {summary.expansion_api_calls}")  # fmt: skip
     for path in summary.written:
         console.print(f"Wrote {path}")
     if summary.written:
         console.print(f"Wrote {service.write_eval_report()}")
+
+
+def _rate(value: float | None) -> str:
+    return "-" if value is None else f"{value:.3f}"
+
+
+def _print_probes(summary: service.EvalSummary) -> None:
+    table = Table("run", "zero weak", "zero clear", "zero hard", "answerable weak",
+                  "negation ndcg", "price ndcg", "price ok@5", title="probe set")  # fmt: skip
+    for run in summary.runs:
+        table.add_row(
+            escape(run["name"]), _rate(run["zero_weak_rate"]), _rate(run["zero_clear_weak_rate"]),
+            _rate(run["zero_hard_weak_rate"]), _rate(run["answerable_weak_rate"]),
+            _rate(run["negation_ndcg@10"]), _rate(run["price_ndcg@10"]),
+            _rate(run["price_satisfaction@5"]),
+        )  # fmt: skip
+    console.print(table)
+    console.print(f"Cohere API calls: {summary.cohere_api_calls}; "
+                  f"query expansion API calls: {summary.expansion_api_calls}")  # fmt: skip
+    for path in summary.written:
+        console.print(f"Wrote {path}")
+    console.print(f"Wrote {service.write_eval_report()}")
 
 
 golden_app = typer.Typer(help="Golden query set tools.", no_args_is_help=True)
@@ -437,6 +495,23 @@ def golden_check(
         f"{report.count('info')} info"
     )
     if report.has_errors:
+        raise typer.Exit(1)
+
+
+@golden_app.command("probes")
+def golden_probes() -> None:
+    """Validate the probe set (data/probe_queries.yaml). Exits 1 if there are errors."""
+    report = service.check_probe_set(_settings())
+    kinds: dict[str, int] = {}
+    for probe in report.probes:
+        kinds[probe.kind] = kinds.get(probe.kind, 0) + 1
+    console.print(f"{len(report.probes)} probes: {kinds}", highlight=False)
+    for probe_id, counts in report.label_counts.items():
+        console.print(f"  {probe_id}: grade2={counts[2]} grade1={counts[1]}", highlight=False)
+    for error in report.errors:
+        console.print(f"[bold red]ERROR[/]: {escape(error)}", highlight=False)
+    console.print(f"{len(report.errors)} error(s)")
+    if not report.ok:
         raise typer.Exit(1)
 
 

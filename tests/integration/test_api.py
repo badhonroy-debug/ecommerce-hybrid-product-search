@@ -31,7 +31,7 @@ from shopsearch.retrieval.dense_retriever import (
 from shopsearch.retrieval.filters import product_matches
 from shopsearch.retrieval.rerankers import NoopReranker
 from shopsearch.service import SearchService
-from tests.fakes import FakeEmbedder, FakeReranker
+from tests.fakes import FakeEmbedder, FakeExpander, FakeReranker
 
 PRODUCTS = generate_catalog(200, 42)
 BY_ID = {p.product_id: p for p in PRODUCTS}
@@ -125,7 +125,7 @@ def test_every_filter_respected_through_the_api(
 ) -> None:
     client = make_client()
     brand = PRODUCTS[0].brand
-    for params in (
+    cases: tuple[dict[str, Any], ...] = (
         {"brand": brand.lower()},
         {"category": "electronics"},
         {"min_price": 50},
@@ -133,7 +133,8 @@ def test_every_filter_respected_through_the_api(
         {"in_stock": "true"},
         {"min_rating": 4.5},
         {"brand": brand, "max_price": 300, "in_stock": "true"},
-    ):
+    )
+    for params in cases:
         response = client.get(
             "/search", params={"q": "wireless black", "mode": mode, "top_k": 50, **params}
         )
@@ -274,3 +275,36 @@ def test_ui_page_is_self_contained_and_uses_only_existing_endpoints(
     assert called == {"/health", "/stats", "/search", "/compare", "/evaluation"}
     routes = {getattr(r, "path", "") for r in client.app.routes}  # type: ignore[attr-defined]
     assert called <= routes
+
+
+# ------------------------------------------------------------------ review fixes (D-025..D-027)
+def test_expand_without_a_key_is_a_400_with_a_hint(make_client: Callable[..., TestClient]) -> None:
+    response = make_client().get("/search", params={"q": "comfy seat", "mode": "hybrid",
+                                                    "expand": "multi_query"})  # fmt: skip
+    assert response.status_code == 400
+    body = response.json()
+    assert body["code"] == "ANTHROPIC_KEY_MISSING"
+    assert "ANTHROPIC_API_KEY" in body["hint"]
+
+
+def test_expand_with_an_expander(make_client: Callable[..., TestClient]) -> None:
+    def with_expander(settings: Settings) -> SearchService:
+        svc = _service(settings)
+        svc._expander = FakeExpander()  # test-only injection; factory.py wires the real one
+        return svc
+
+    client = make_client(with_expander)
+    body = client.get("/search", params={"q": "comfy seat", "mode": "hybrid",
+                                         "expand": "multi_query"}).json()  # fmt: skip
+    assert body["expansions"] == ["comfy seat product"]
+    assert client.get("/stats").json()["query_expansion_available"] is True
+    bad = client.get("/search", params={"q": "comfy seat", "expand": "magic"})
+    assert bad.status_code == 422
+
+
+def test_price_in_query_text_and_weak_match_fields(make_client: Callable[..., TestClient]) -> None:
+    body = make_client().get("/search", params={"q": "black speaker under $60", "mode": "hybrid",
+                                                "top_k": 50}).json()  # fmt: skip
+    assert body["query_filters"]["max_price"] == 60.0
+    assert all(BY_ID[h["product_id"]].price <= 60 for h in body["hits"])
+    assert body["weak_match"] is False

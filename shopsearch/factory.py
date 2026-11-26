@@ -21,11 +21,12 @@ from shopsearch.indexing import (
     qdrant_path,
     tokenization_config,
 )
-from shopsearch.interfaces import DenseRetriever, Embedder, Reranker
+from shopsearch.interfaces import DenseRetriever, Embedder, QueryExpander, Reranker
 from shopsearch.models import Product, RerankProvider
 from shopsearch.retrieval.bm25_retriever import BM25Retriever, TokenizationConfig, document_tokens
 from shopsearch.retrieval.dense_retriever import QdrantDenseRetriever
 from shopsearch.retrieval.embedder import CachedEmbedder, FastEmbedEmbedder
+from shopsearch.retrieval.query_expansion import ClaudeQueryExpander, ExpansionCache
 from shopsearch.retrieval.rerankers import (
     CohereCache,
     CohereReranker,
@@ -85,6 +86,20 @@ def build_rerankers(settings: Settings) -> dict[RerankProvider, Reranker]:
     return rerankers
 
 
+def build_query_expander(settings: Settings) -> QueryExpander | None:
+    """Claude query expansion (D-025); None when ANTHROPIC_API_KEY is not set."""
+    key = settings.anthropic_api_key.get_secret_value() if settings.anthropic_api_key else ""
+    if not key:
+        return None
+    return ClaudeQueryExpander(
+        key,
+        model=settings.query_expansion_model,
+        n=settings.query_expansion_n,
+        timeout_s=settings.query_expansion_timeout_s,
+        cache=ExpansionCache(settings.query_expansion_cache_path),
+    )
+
+
 def open_qdrant(settings: Settings) -> QdrantClient:
     path = qdrant_path(settings)
     path.mkdir(parents=True, exist_ok=True)
@@ -112,6 +127,7 @@ def build_query_analyzer(
         fuzzy_threshold=settings.fuzzy_brand_threshold,
         known_terms=known_terms,
         stemming=settings.bm25_stemming,
+        parse_filters=settings.parse_query_filters,
     )
 
 
@@ -123,6 +139,7 @@ def build_search_service(
     embedder: Embedder | None = None,
     dense: DenseRetriever | None = None,
     rerankers: Mapping[RerankProvider, Reranker] | None = None,
+    expander: QueryExpander | None = None,
     owns_components: bool = True,
 ) -> SearchService:
     """Wire a service from in-memory parts (used by tests and evaluation ablations)."""
@@ -130,7 +147,7 @@ def build_search_service(
     analyzer = build_query_analyzer(settings, products, lexical.vocabulary)
     return SearchService(
         settings, products, analyzer, lexical, embedder=embedder, dense=dense,
-        rerankers=rerankers, owns_components=owns_components,
+        rerankers=rerankers, expander=expander, owns_components=owns_components,
     )  # fmt: skip
 
 
@@ -188,10 +205,15 @@ class EvalWorkbench:
         self._cohere_key = key if RerankProvider.COHERE in rerankers else ""
         self._cohere: dict[str, CohereReranker] = {}
         self._interval = 60.0 / cohere_rpm if cohere_rpm > 0 else 0.0
+        self._expander = build_query_expander(settings)  # shared: one disk cache, one counter
 
     @property
     def has_cohere(self) -> bool:
         return bool(self._cohere_key)
+
+    @property
+    def has_expander(self) -> bool:
+        return self._expander is not None
 
     def _tokens_for(self, settings: Settings) -> list[list[str]]:
         config = tokenization_config(settings)
@@ -236,13 +258,20 @@ class EvalWorkbench:
             embedder=self._embedder_for(settings),
             dense=QdrantDenseRetriever(self._client),
             rerankers=rerankers,
+            expander=self._expander,
             owns_components=False,
         )
 
     def cohere_api_calls(self) -> int:
         return sum(r.api_calls for r in self._cohere.values())
 
+    def expansion_api_calls(self) -> int:
+        return int(getattr(self._expander, "api_calls", 0))
+
     def close(self) -> None:
+        close = getattr(self._expander, "close", None)
+        if callable(close):
+            close()
         self._client.close()
 
 
@@ -264,4 +293,5 @@ def create_search_service(settings: Settings) -> SearchService:
         embedder=CachedEmbedder(build_embedder(settings), size=QUERY_CACHE_SIZE),
         dense=QdrantDenseRetriever(client),
         rerankers=build_rerankers(settings),
+        expander=build_query_expander(settings),
     )

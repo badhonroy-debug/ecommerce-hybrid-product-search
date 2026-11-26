@@ -12,6 +12,8 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
 - [x] Phase 7 — Evaluation + ablations + docs/EVALUATION.md + docs/DECISIONS.md + README
 - [x] Phase 8 — FastAPI layer + demo page at `/ui` (scope added 2026-11-20, D-020)
 - [ ] Phase 9 — (Optional) Framework parity: LangChain, LlamaIndex
+- [x] Phase 10 — Week-3 review fixes (LLM query expansion, abstention, shipped eval rows,
+  query-text filters, probe set)
 
 ## Phase 1 — done (2026-11-20)
 - git repo (`main`), uv project on Python 3.12.11, all runtime + dev deps locked in `uv.lock`.
@@ -194,9 +196,49 @@ Plan: see PLAN.md. Each phase ends with `make lint test`, a PROGRESS update, and
   innerHTML, only existing endpoints).
 - `make lint test`: ruff + format + mypy strict clean; 378 passed.
 
+## Phase 10 — done (2026-11-26): week-3 review fixes
+Source: the team lead's review "What can go wrong in advanced retrieval" (4 issues). Decisions
+from you: allow an LLM for query expansion; flag weak matches; post-hoc shipped rows; a separate
+probe set. Recorded as D-025 … D-029; SPEC §0/§3/§7/§7a/§10/§12–§15/§18 and CLAUDE.md updated.
+- **Issue 1, recall / query transformation (D-025):** optional Claude query expansion
+  (`--expand multi_query|hyde|both`, API `expand=`, `QUERY_EXPANSION`), `anthropic` 2.14.0 added
+  with `uv add`. One cached call per query; multi-list RRF (`rrf_lists`); never for SKUs or queries
+  with digits; failures fall back with a notice. Dev study command `eval --split dev --expansion`
+  with an identifier guard. Model `claude-sonnet-5-5` (enough for short rewrites; cheaper and
+  faster than Opus). Dev (48 calls): **chose `multi_query`**, hybrid_rrf 0.890 → 0.918 (hyde
+  0.917, both 0.914), identifier types unchanged. Test post-hoc (42 calls): hybrid_rrf 0.863 →
+  0.934, Recall@50 0.909 → 0.949, semantic 0.645 → 0.946; + Cohere 0.954; + local 0.920 (MiniLM
+  lowers the expanded ranking). Uncached cost ≈ 2.5 s p50. Default stays `off`.
+- **Issue 2, abstention (D-026):** the service applies the dev thresholds: `weak_match` + notice
+  (`ABSTAIN_MODE=flag`, default), `hide`, or `off`. CLI "No strong match", API field, page banner.
+  Real check: "zzqx flurb" → flagged (top score −5.9 vs threshold −1.56).
+- **Issue 3, eval vs shipped (D-029):** `eval --split test --config shipped` written to
+  `docs/eval/test_shipped_default.json` (post-hoc, 42 Cohere calls). Every table has a config
+  column and a 95% bootstrap CI; paired-bootstrap difference tables; README headline table is now
+  the shipped config. Shipped: RRF 0.863, + local 0.901, + Cohere 0.926 NDCG@10.
+- **Issue 4, constraints / negation (D-027, D-028):** price/stock phrases in the query text become
+  filters (`PARSE_QUERY_FILTERS`); real check: "wireless keyboard under 50" → price ≤ $50, all hits
+  ≤ $50. Negation is not handled in code; measured by the probe set.
+- **Probe set (D-028):** `data/probe_queries.yaml`, 42 probes (30 zero-result, 15 hard; 6
+  negation; 6 price), validated by `shopsearch golden probes` (0 errors). Results (40 Cohere +
+  40 Claude calls): price NDCG 1.000 with the parser vs 0.499 without (top-5 within price 100% vs
+  47%); zero-result probes flagged 83% local / 90% Cohere (hard look-alikes 67% / 80%); answerable
+  probes wrongly flagged 8% / 0%; negation NDCG 0.330 local, 0.552 Cohere, 0.500 local + expansion.
+- Demo page: expansion selector, weak-match banner, "also searched for", shipped rows with config
+  and CI in the Evaluation tab.
+- Tests: 464 default (+86): query-text filters (incl. 9 non-price numbers), expander request
+  shape / cache / every failure type (fake client), multi-list RRF, service expansion /
+  abstention / filters, eval study + probes + CIs + report, API, CLI; plus 1 live Claude test.
+- Deviation: the test split was looked at again (post-hoc shipped rows). It is labelled, and
+  nothing was selected from it (D-029).
+
 ## Open issues
 - Local reranking costs ≈ 580 ms p50 per query for 25 candidates on this CPU (D-022, EVALUATION §6).
 - The demo page needs a manual click-through in a browser (not automated here).
+- Negation is still weak (probe NDCG 0.28–0.55); abstention misses 20–33% of look-alike nonsense
+  queries. Both are documented limitations (EVALUATION §8).
+- With expansion on, the local MiniLM reranker lowers NDCG (0.934 → 0.920 on test); a candidate
+  for a later change (e.g. skip local rerank when expanding), not tuned here.
 - Known BM25 artifact: the brand code `OAK` collides with the material "oak" because SKUs are
   indexed (D-018). Mild; measurable in phase 7.
 - `stats` command deferred to the API phase (D-018).

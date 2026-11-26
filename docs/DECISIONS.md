@@ -2,7 +2,7 @@
 
 Each entry: context, decision, consequences. Library facts were checked against installed source,
 not memory. Versions probed on 2026-11-19: fastembed 0.9.1, rank-bm25 0.2.2, cohere 7.3.1,
-qdrant-client 1.20.0.
+qdrant-client 1.20.0; anthropic 2.14.0 added 2026-11-26.
 
 ## D-001 BM25 candidate rule: token overlap, not score sign (2026-11-20)
 **Context.** SPEC originally said "drop BM25 hits with score ≤ 0". `BM25Okapi._calc_idf` computes
@@ -141,6 +141,108 @@ A test keeps `.env.example` and `Settings` in sync.
   `QA-630`, `tr675`, `xq 320`, `om-730` (rotation MX-400 / mx400 / mx 400 / mx-400).
 - Review edits applied: header text, h-semantic-01 grade-1 "any travel mug" rule removed, four
   brand-typo queries added (h-typo-04..07; Thermora water bottles exist: 7 products).
+
+## D-029 Shipped-default eval rows, labels and confidence intervals (week-3 review, 2026-11-26)
+**Context.** The review's issue 3: the README's rerank rows (0.896 local, 0.925 Cohere) were
+measured on the dev-chosen final config (convex fusion, stemming on), but the API/demo ship RRF
+with stemming off (D-024). The shipped default had no end-to-end row, the `hybrid_rrf` row had
+stemming on, the rerank gains were measured against convex, and gaps like +0.019 were reported
+without any noise estimate.
+**Decision.**
+- New command `eval --split test --config shipped`: every main mode with **no overrides** (only
+  `hybrid_rrf` names `fusion_method=rrf` and `hybrid_convex` names `convex`, so those rows stay
+  what they say even if `.env` changes). Written to `docs/eval/test_shipped_default.json` with
+  `"posthoc": true`. These rows are run *after* the frozen test run and **describe** the shipped
+  system; nothing is chosen from them, and `final_config.json` / `test_results.json` are untouched.
+  This is a second look at the test split, which D-008 reserved for one run; it is acceptable
+  because it selects nothing, and it is labelled as such everywhere.
+- Every overall table now has a `config` column (fusion, stemming, expansion) and a 95% bootstrap
+  CI of NDCG@10 (2000 resamples of queries, seed 0). A "is the difference real?" table gives
+  paired-bootstrap CIs for the key differences (RRF vs convex, rerank vs its input, Cohere vs
+  local).
+- The README shows the shipped rows as the headline table and the final-config rows second,
+  both labelled, each with its one-command reproduction.
+
+## D-028 Probe set for abstention, negation and price-in-text (week-3 review, 2026-11-26)
+**Context.** The review (issues 2 and 4): the zero-result accuracy of 1.000 rests on 8 test
+queries (thresholds tuned on 8 dev ones), and no test covered negation or prices written in the
+query. The golden set is frozen at `golden-v1` (D-017) and must not change.
+**Decision.** A separate file, `data/probe_queries.yaml`: 30 zero-result probes (15 clear, 15
+"hard" that share words with the catalog), 6 negation probes and 6 price-in-text probes, with
+label rules in the golden syntax. Price probes state their expected constraint independently of
+the parser, and every labelled product meets it. `shopsearch golden probes` validates it
+(schema, labels match products, zero-result probes name no catalog subcategory, no duplicate of
+a golden query). `eval --probes` runs it with the shipped config; the probe set is **never used
+for tuning** (thresholds come from golden dev, the parser has no parameters), so its numbers are
+held-out checks. Results: `docs/eval/probe_results.json` and a section in EVALUATION.md.
+
+## D-027 Price and stock constraints read from the query text (week-3 review, 2026-11-26)
+**Context.** The review's issue 4: "wireless keyboard under 50" returned $89 keyboards; the
+retrievers and rerankers match topic words and ignore the constraint. SPEC §7 had deferred this.
+**Decision.** Option A from the review: parsing in code (`shopsearch/text/query_filters.py`), no
+model. Patterns: under / below / less than / cheaper than / up to / at most / max → max_price;
+over / above / more than / at least / min → min_price; `$20-$40`, `$20 to $40`, `between 20 and
+50` → range; "in stock" / "available now" → in_stock. To avoid false positives, a number is a
+price only with a currency marker (`$`, dollars, usd, bucks) or when it ends the query or a
+connector word follows ("under 50 with backlight"); so "under 40 oz", "at least 4 stars", "over 2
+seats", "20-30 liters" and "27 inch" are left alone (unit-tested). The phrase is removed from
+the retrieval/rerank text and applied as an ordinary filter inside both retrievers; explicit
+filter parameters win (notice); contradictions are ignored (notice). The applied constraints
+are returned as `query_filters`. Setting: `PARSE_QUERY_FILTERS=true`. No golden query contains a
+price phrase, so golden metrics are unaffected.
+**Negation** is not handled in code: rules for "not"/"without"/"instead of" are brittle, and the
+review's option B (an LLM turning the query into filters) was not chosen. It is measured by the
+probe set (D-028), and the LLM expansion prompt (D-025) asks for positive descriptions, which the
+probe numbers can show.
+
+## D-026 Abstention: flag weak matches by default (week-3 review, 2026-11-26)
+**Context.** The review's issue 2: the zero-result thresholds were tuned on dev (D-007) but only
+used inside `evaluation/`; a nonsense query still returned ten products as if they matched. The
+local threshold also falsely abstains on 24% of answerable test queries (Cohere 4%).
+**Decision.** `service.py` applies the threshold after a successful rerank: if the top rerank
+score is below `ABSTAIN_THRESHOLD_<PROVIDER>`, the result gets `weak_match=true` and a notice.
+`ABSTAIN_MODE=flag` (default) keeps the results (the review's option B: with the default local
+reranker, hiding would empty the page for about 1 real query in 4); `hide` returns no hits (the
+review's option A; reasonable with Cohere); `off` disables it. The default thresholds are the
+dev-tuned values from `final_config.json` (a test keeps them in sync). Abstention never applies
+without rerank scores (bm25/dense/hybrid, fallback to fused order, exact SKU). Evaluation runs
+set `abstain_mode=off`, so ranking metrics never depend on it (zero-result scoring reads the raw
+scores as before). The CLI prints "No strong match", the API returns `weak_match`, the demo page
+shows a banner. Note: thresholds were tuned with convex fusion; the shipped RRF candidates differ
+slightly, which the probe set (D-028) measures.
+
+## D-025 Optional LLM query expansion with the Claude API (week-3 review, 2026-11-26)
+**Context.** The review's issue 1: semantic/synonym Recall@50 ≈ 0.65 is the ceiling (the coffee
+query's insulated mugs sit at dense ranks 35–47, outside the 25 reranked); reranking cannot fix
+recall. The suggested fixes (multi-query, HyDE) need an LLM; SPEC §0 / CLAUDE.md forbade LLM calls.
+You chose to allow one LLM use, for this.
+**Decision.**
+- SPEC §0 and CLAUDE.md amended: the only LLM use is optional query expansion. Off by default
+  (`QUERY_EXPANSION=off`), needs `ANTHROPIC_API_KEY`, never runs in default tests (fake expander;
+  the network guard would block it anyway), one `live` test (2 calls max, temp cache).
+- `ClaudeQueryExpander` (`shopsearch/retrieval/query_expansion.py`), `anthropic` SDK 2.14.0
+  (signatures checked in the installed package): one `client.beta.messages.create` per query,
+  model `claude-sonnet-5-5` (configurable; Sonnet is enough for short rewrites and cheaper
+  and faster than Opus), structured JSON output (`output_config.format` json_schema),
+  `effort: low`, adaptive thinking left at the model default (Sonnet 5.5 rejects `disabled`),
+  and server-side refusal fallback (`fallbacks: "default"`, beta
+  `server-side-fallback-2026-07-01`). It returns N paraphrases and one hypothetical product
+  listing; the prompt asks for plain catalog words, positive descriptions (resolving "instead
+  of X" / "without X"), and no invented brands, prices or sizes. Answers are cached on disk
+  (JSONL, gitignored) by model + prompt version + N + normalized query.
+- Modes (`--expand`, API `expand=`, setting): `multi_query` searches BM25 and dense with each
+  paraphrase; `hyde` searches dense with the listing embedded as a *document* (no query prefix);
+  `both`. Every list is fused with RRF (`rrf_lists`), whatever FUSION_METHOD says, because score
+  normalization across many lists is not meaningful. The reranker sees the original query.
+- Guards: hybrid modes only; never for exact SKUs or queries containing digits (model numbers
+  and sizes are where BM25 wins, and the review warned expansion can hurt identifier queries);
+  any API error, refusal, timeout or bad JSON → search without expansion, with a notice.
+- Selection on dev only (`eval --split dev --expansion`): off vs each mode, decided on
+  hybrid_rrf NDCG@10 with the usual +0.005 bar and a guard that exact_sku / partial_model may not
+  drop by more than 0.005. If a mode wins, the post-hoc shipped rows and the probe run add rows
+  for it. The default stays `off` either way, because it needs a paid key.
+- The review's option C (a bigger rerank pool for natural-language queries) was not built: the
+  dev ablation showed 25 → 50 candidates adds +0.002 NDCG and local rerank latency scales with it.
 
 ## D-024 Phase 8: FastAPI layer and /ui demo page (2026-11-20)
 - **Fusion for the API/demo: RRF** (your decision after phase 7). It is already the settings

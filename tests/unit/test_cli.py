@@ -79,3 +79,29 @@ def test_main_hides_tracebacks_for_unexpected_errors(
     err = capsys.readouterr().err
     assert "kaput" in err
     assert "Traceback" not in err
+
+
+def test_golden_probes_command(monkeypatch: pytest.MonkeyPatch, model_cache: Path) -> None:
+    repo = HANDWRITTEN_PATH.parent
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(model_cache))
+    monkeypatch.setenv("CATALOG_PATH", str(repo / "catalog.jsonl"))
+    monkeypatch.setenv("GOLDEN_PATH", str(repo / "golden_queries.jsonl"))
+    monkeypatch.setenv("PROBES_PATH", str(repo / "probe_queries.yaml"))
+    result = runner.invoke(cli.app, ["golden", "probes"])
+    assert result.exit_code == 0, result.output
+    assert "42 probes" in result.output
+    assert "0 error(s)" in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [(["eval", "--split", "x"], "--split must be dev or test"),
+     (["eval", "--config", "y"], "--config must be final or shipped")],
+)  # fmt: skip
+def test_eval_option_validation(
+    monkeypatch: pytest.MonkeyPatch, model_cache: Path, args: list[str], message: str
+) -> None:
+    monkeypatch.setenv("FASTEMBED_CACHE_PATH", str(model_cache))
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code != 0
+    assert message in result.output

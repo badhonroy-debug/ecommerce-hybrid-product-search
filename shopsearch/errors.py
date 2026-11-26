@@ -120,6 +120,10 @@ class CohereKeyMissingError(_UserError):
     code = "COHERE_KEY_MISSING"
 
 
+class AnthropicKeyMissingError(_UserError):
+    code = "ANTHROPIC_KEY_MISSING"
+
+
 class LiveBudgetExceededError(_UserError):
     code = "LIVE_BUDGET_EXCEEDED"
 
@@ -146,3 +150,7 @@ class RerankerError(AppError):
 
 class RetrieverError(AppError):
     code = "RETRIEVER_FAILED"
+
+
+class QueryExpansionError(AppError):
+    code = "QUERY_EXPANSION_FAILED"

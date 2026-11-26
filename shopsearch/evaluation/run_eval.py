@@ -22,6 +22,7 @@ from shopsearch.config import Settings
 from shopsearch.evaluation.metrics import METRICS, mean, percentile, score_query
 from shopsearch.models import (
     ZERO_RESULT_TYPES,
+    ExpansionMode,
     GoldenQuery,
     MatchType,
     QueryType,
@@ -35,7 +36,10 @@ from shopsearch.service import SearchService
 EVAL_TOP_K = 50
 SELECTION_METRIC = "ndcg@10"
 SELECTION_MIN_GAIN = 0.005  # a knob changes only if dev NDCG@10 improves by more than this
-STAGES = ("analyze", "bm25", "embed", "dense", "fusion", "rerank")
+STAGES = ("analyze", "expand", "bm25", "embed", "dense", "fusion", "rerank")
+EXPANSION_MODES = ("multi_query", "hyde", "both")
+# identifier queries must not get worse when expansion is on (the review's guard, D-025)
+EXPANSION_GUARD_TYPES = ("exact_sku", "partial_model")
 
 
 class ServiceSource(Protocol):
@@ -66,6 +70,8 @@ class QueryRecord:
     reranked: bool | None
     latency: dict[str, float]
     total_ms: float
+    weak_match: bool = False
+    expansions: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -74,6 +80,7 @@ class RunResult:
     records: list[QueryRecord]
     api_calls: int
     seconds: float
+    expansion_calls: int = 0
 
     @property
     def answerable(self) -> list[QueryRecord]:
@@ -140,6 +147,8 @@ def _record(query: GoldenQuery, svc: SearchService, spec: RunSpec) -> QueryRecor
         ),
         latency=result.stage_latency_ms.model_dump(),
         total_ms=result.total_ms,
+        weak_match=result.weak_match,
+        expansions=list(result.expansions),
     )
 
 
@@ -153,14 +162,20 @@ def run_spec(
 ) -> RunResult:
     settings = base.model_copy(update=spec.overrides)
     svc = source.service(settings)
-    # warm up models outside the measurements; never spends a Cohere call
+    # warm up models outside the measurements; never spends a Cohere or Claude call
+    off = ExpansionMode.OFF
     if spec.reranker is RerankProvider.COHERE:
-        svc.search(SearchRequest(query="warm up query", mode=SearchMode.HYBRID, top_k=5))
+        svc.search(
+            SearchRequest(query="warm up query", mode=SearchMode.HYBRID, top_k=5, expansion=off)
+        )
     else:
         svc.search(
-            SearchRequest(query="warm up query", mode=spec.mode, top_k=5, reranker=spec.reranker)
-        )
+            SearchRequest(query="warm up query", mode=spec.mode, top_k=5, reranker=spec.reranker,
+                          expansion=off)
+        )  # fmt: skip
     calls_before = source.cohere_api_calls()
+    expansion_calls = getattr(source, "expansion_api_calls", lambda: 0)
+    expansion_before = expansion_calls()
     started = time.perf_counter()
     records = []
     for i, query in enumerate(queries, start=1):
@@ -169,7 +184,8 @@ def run_spec(
             progress(f"{spec.name}: {i}/{len(queries)}")
     svc.close()
     return RunResult(spec, records, source.cohere_api_calls() - calls_before,
-                     time.perf_counter() - started)  # fmt: skip
+                     time.perf_counter() - started,
+                     expansion_calls() - expansion_before)  # fmt: skip
 
 
 # ------------------------------------------------------------------ zero-result thresholds (D-007)
@@ -399,6 +415,7 @@ def _query_json(record: QueryRecord) -> dict[str, Any]:
         "type": record.query_type,
         "top3": record.ranked[:3],
         "top_rerank_score": None if top is None or math.isinf(top) else round(top, 4),
+        **({"expansions": record.expansions} if record.expansions else {}),
         **{k: round(v, 4) for k, v in record.metrics.items()},
     }
 
@@ -413,6 +430,7 @@ def run_to_json(run: RunResult, thresholds: dict[str, float] | None = None) -> d
         "queries": len(run.records),
         "answerable": len(run.answerable),
         "cohere_api_calls": run.api_calls,
+        "expansion_api_calls": run.expansion_calls,
         "not_reranked": run.not_reranked() if run.spec.mode is SearchMode.HYBRID_RERANK else None,
         "seconds": round(run.seconds, 2),
         "overall": run.overall(),
@@ -425,3 +443,93 @@ def run_to_json(run: RunResult, thresholds: dict[str, float] | None = None) -> d
         if threshold is not None:
             data["zero_result"] = asdict(zero_scores(run.records, threshold))
     return data
+
+
+# ------------------------------------------------------------------ post-review additions (D-029)
+def shipped_specs(
+    rerankers: Sequence[RerankProvider], expansion: str | None = None
+) -> list[RunSpec]:
+    """The shipped defaults end to end: no overrides at all (RRF, stemming off, ...).
+
+    Post-hoc rows on test (the review's issue 3): they describe what users get and are never
+    used to choose anything. ``expansion`` adds rows for the dev-selected expansion mode.
+    """
+    specs = [RunSpec(s.name, s.mode, s.overrides, s.reranker, "shipped")
+             for s in main_specs({}, rerankers)]  # fmt: skip
+    if expansion is not None:
+        over = {"query_expansion": expansion}
+        specs.append(RunSpec(f"hybrid_rrf+{expansion}", SearchMode.HYBRID, over, None, "shipped"))
+        specs += [
+            RunSpec(f"hybrid_rerank_{p.value}+{expansion}", SearchMode.HYBRID_RERANK, over, p,
+                    "shipped")
+            for p in rerankers
+        ]  # fmt: skip
+    return specs
+
+
+@dataclass
+class ExpansionDecision:
+    deciding_run: str
+    default_score: float
+    candidates: dict[str, float]  # mode -> deciding-run dev NDCG@10
+    guard: dict[str, dict[str, float]]  # mode -> {guard type: delta vs off}
+    chosen: str
+    reason: str
+
+
+@dataclass
+class ExpansionOutcome:
+    runs: list[RunResult]
+    decision: ExpansionDecision
+
+
+def _guard_deltas(run: RunResult, off: RunResult) -> dict[str, float]:
+    out = {}
+    for query_type in EXPANSION_GUARD_TYPES:
+        a, b = run.per_type().get(query_type), off.per_type().get(query_type)
+        if a is not None and b is not None:
+            out[query_type] = a[SELECTION_METRIC] - b[SELECTION_METRIC]
+    return out
+
+
+def evaluate_expansion_dev(
+    source: ServiceSource,
+    base: Settings,
+    queries: Sequence[GoldenQuery],
+    *,
+    progress: Callable[[str], None] = lambda _: None,
+) -> ExpansionOutcome:
+    """Query expansion off vs each mode, on dev, with the shipped defaults (D-025).
+
+    Rule: pick the mode with the best hybrid_rrf dev NDCG@10 if it beats "off" by more than
+    SELECTION_MIN_GAIN and no guard type (exact_sku, partial_model) drops by more than that.
+    The local-rerank rows are reported, not used to decide.
+    """
+    deciding = RunSpec("hybrid_rrf", SearchMode.HYBRID)
+    reranked = RunSpec("hybrid_rerank_local", SearchMode.HYBRID_RERANK,
+                       reranker=RerankProvider.LOCAL)  # fmt: skip
+    runs: dict[tuple[str, str], RunResult] = {}
+    for spec in (deciding, reranked):
+        for mode in ("off", *EXPANSION_MODES):
+            runs[(spec.name, mode)] = run_spec(
+                source, base,
+                RunSpec(f"{spec.name} [query_expansion={mode!r}]", spec.mode,
+                        {"query_expansion": mode}, spec.reranker, "query_expansion"),
+                queries, progress=progress,
+            )  # fmt: skip
+    off = runs[(deciding.name, "off")]
+    default_score = off.overall()[SELECTION_METRIC]
+    candidates = {m: runs[(deciding.name, m)].overall()[SELECTION_METRIC] for m in EXPANSION_MODES}
+    guard = {m: _guard_deltas(runs[(deciding.name, m)], off) for m in EXPANSION_MODES}
+    allowed = [m for m in EXPANSION_MODES
+               if all(d >= -SELECTION_MIN_GAIN for d in guard[m].values())]  # fmt: skip
+    best = max(allowed, key=lambda m: candidates[m], default=None)
+    if best is not None and candidates[best] - default_score > SELECTION_MIN_GAIN:
+        chosen = best
+        reason = f"dev {SELECTION_METRIC} +{candidates[best] - default_score:.4f} over off"
+    else:
+        chosen = "off"
+        top = max(candidates.values()) - default_score
+        reason = f"no mode beats off by > {SELECTION_MIN_GAIN} with the guard (best {top:+.4f})"
+    decision = ExpansionDecision(deciding.name, default_score, candidates, guard, chosen, reason)
+    return ExpansionOutcome(list(runs.values()), decision)

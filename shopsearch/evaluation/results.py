@@ -19,6 +19,7 @@ from shopsearch.evaluation.run_eval import (
     SELECTION_METRIC,
     SELECTION_MIN_GAIN,
     DevOutcome,
+    ExpansionOutcome,
     RunResult,
     run_to_json,
 )
@@ -26,7 +27,10 @@ from shopsearch.evaluation.run_eval import (
 DEV_FILE = "dev_results.json"
 TEST_FILE = "test_results.json"
 FINAL_FILE = "final_config.json"
-PACKAGES = ("rank-bm25", "fastembed", "qdrant-client", "cohere", "onnxruntime")
+SHIPPED_FILE = "test_shipped_default.json"  # post-hoc, never used for selection (D-029)
+EXPANSION_FILE = "dev_expansion.json"  # dev-only query expansion study (D-025)
+PROBES_FILE = "probe_results.json"  # probe set results (D-028)
+PACKAGES = ("rank-bm25", "fastembed", "qdrant-client", "cohere", "onnxruntime", "anthropic")
 
 
 def _versions() -> dict[str, str]:
@@ -59,6 +63,12 @@ def metadata(settings: Settings, catalog_sha: str, golden_sha: str) -> dict[str,
             "bm25_stemming": settings.bm25_stemming,
             "embed_query_prefix": settings.embed_query_prefix,
             "rerank_max_doc_tokens": settings.rerank_max_doc_tokens,
+            "fusion_method": settings.fusion_method,
+            "abstain_mode": settings.abstain_mode,
+            "parse_query_filters": settings.parse_query_filters,
+            "query_expansion": settings.query_expansion,
+            "query_expansion_model": settings.query_expansion_model,
+            "query_expansion_n": settings.query_expansion_n,
         },
     }
 
@@ -129,3 +139,49 @@ def read_results(out_dir: Path, name: str) -> dict[str, Any] | None:
         return None
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return data
+
+
+def write_shipped(
+    out_dir: Path,
+    runs: list[RunResult],
+    thresholds: dict[str, float],
+    meta: dict[str, Any],
+    expansion: str | None,
+) -> Path:
+    data = {
+        **meta,
+        "split": "test",
+        "posthoc": True,
+        "note": (
+            "Shipped defaults end to end (no overrides). Run after the frozen test run to "
+            "describe what users get; never used to choose any setting (D-029)."
+        ),
+        "expansion_rows": expansion,
+        "thresholds": thresholds,
+        "runs": [run_to_json(r, thresholds) for r in runs],
+    }
+    return _write(out_dir / SHIPPED_FILE, data)
+
+
+def write_expansion(out_dir: Path, outcome: ExpansionOutcome, meta: dict[str, Any]) -> Path:
+    data = {
+        **meta,
+        "split": "dev",
+        "decision": asdict(outcome.decision),
+        "runs": [run_to_json(r) for r in outcome.runs],
+    }
+    return _write(out_dir / EXPANSION_FILE, data)
+
+
+def write_probes(out_dir: Path, runs: list[dict[str, Any]], meta: dict[str, Any]) -> Path:
+    data = {**meta, "probe_set": "data/probe_queries.yaml", "runs": runs}
+    return _write(out_dir / PROBES_FILE, data)
+
+
+def chosen_expansion(out_dir: Path) -> str | None:
+    """The dev-selected expansion mode, or None (no study yet, or "off" won)."""
+    study = read_results(out_dir, EXPANSION_FILE)
+    if study is None:
+        return None
+    chosen = study.get("decision", {}).get("chosen")
+    return None if chosen in (None, "off") else str(chosen)

@@ -29,9 +29,12 @@ from shopsearch.data.golden import (
 )
 from shopsearch.data.golden_check import GoldenCheckReport, check_golden
 from shopsearch.data.loader import file_sha256, load_catalog, load_golden, write_jsonl
+from shopsearch.data.probes import ProbeCheck
 from shopsearch.errors import (
+    AnthropicKeyMissingError,
     AppError,
     CohereKeyMissingError,
+    EvalConfigMismatchError,
     InvalidFilterError,
     InvalidTopKError,
     ModeNotAvailableError,
@@ -42,10 +45,13 @@ from shopsearch.interfaces import (
     Candidate,
     DenseRetriever,
     Embedder,
+    Expansion,
     LexicalRetriever,
+    QueryExpander,
     Reranker,
 )
 from shopsearch.models import (
+    ExpansionMode,
     Explanation,
     MatchType,
     Product,
@@ -58,8 +64,9 @@ from shopsearch.models import (
     StageLatency,
 )
 from shopsearch.retrieval.filters import product_matches, validate_filters
-from shopsearch.retrieval.fusion import FusedCandidate, fuse
+from shopsearch.retrieval.fusion import FusedCandidate, ListKind, fuse, rrf_lists
 from shopsearch.text.query_analyzer import QueryAnalyzer
+from shopsearch.text.query_filters import QueryFilters
 
 # Every mode is available from phase 6 on (SPEC §12).
 COMPARE_MODES = (SearchMode.BM25, SearchMode.DENSE, SearchMode.HYBRID, SearchMode.HYBRID_RERANK)
@@ -96,9 +103,11 @@ class SearchService:
         embedder: Embedder | None = None,
         dense: DenseRetriever | None = None,
         rerankers: Mapping[RerankProvider, Reranker] | None = None,
+        expander: QueryExpander | None = None,
         owns_components: bool = True,
     ) -> None:
         self.settings = settings
+        self._expander = expander
         self._owns_components = owns_components  # False: shared parts (evaluation workbench)
         self.products = list(products)
         self._by_id = {p.product_id: p for p in self.products}
@@ -119,7 +128,9 @@ class SearchService:
             self._executor = None
         if not self._owns_components:
             return
-        for component in (self._dense, self._embedder, self._lexical, *self._rerankers.values()):
+        parts = (self._dense, self._embedder, self._lexical, self._expander,
+                 *self._rerankers.values())  # fmt: skip
+        for component in parts:
             close = getattr(component, "close", None)
             if callable(close):
                 close()
@@ -179,6 +190,7 @@ class SearchService:
                 "cohere_reranker": s.cohere_rerank_model,
             },
             "rerankers_available": sorted(p.value for p in self._rerankers),
+            "query_expansion_available": self._expander is not None,
             "config": {
                 "fusion_method": s.fusion_method,
                 "rrf_k": s.rrf_k,
@@ -188,6 +200,14 @@ class SearchService:
                 "bm25_stemming": s.bm25_stemming,
                 "top_k": s.top_k,
                 "max_top_k": s.max_top_k,
+                "abstain_mode": s.abstain_mode,
+                "abstain_thresholds": {
+                    "local": s.abstain_threshold_local,
+                    "cohere": s.abstain_threshold_cohere,
+                },
+                "parse_query_filters": s.parse_query_filters,
+                "query_expansion": s.query_expansion,
+                "query_expansion_model": s.query_expansion_model,
             },
         }
 
@@ -273,6 +293,54 @@ class SearchService:
             raise ModeNotAvailableError(f"Reranker {provider.value!r} is not loaded.")
         return provider
 
+    def _expansion_mode(self, request: SearchRequest) -> ExpansionMode:
+        mode = request.expansion or ExpansionMode(self.settings.query_expansion)
+        if mode is not ExpansionMode.OFF and self._expander is None:
+            raise AnthropicKeyMissingError(
+                "Query expansion needs ANTHROPIC_API_KEY, which is not set.",
+                hint="add ANTHROPIC_API_KEY to .env, or use --expand off",
+            )
+        return mode
+
+    def _abstain_threshold(self, provider: RerankProvider) -> float | None:
+        return {
+            RerankProvider.LOCAL: self.settings.abstain_threshold_local,
+            RerankProvider.COHERE: self.settings.abstain_threshold_cohere,
+        }.get(provider)
+
+    @staticmethod
+    def _merge_query_filters(
+        explicit: SearchFilters, found: QueryFilters
+    ) -> tuple[SearchFilters, SearchFilters | None, list[str]]:
+        """Apply constraints read from the query text; explicit parameters win (D-027)."""
+        notices: list[str] = []
+        applied: dict[str, Any] = {}
+        for name in ("min_price", "max_price", "in_stock"):
+            value = getattr(found, name)
+            if value is None:
+                continue
+            if getattr(explicit, name) is not None:
+                notices.append(f"{name} from the query text ignored: the {name} filter is set")
+                continue
+            applied[name] = value
+        if not applied:
+            return explicit, None, notices
+        try:
+            merged = explicit.model_copy(update=applied)
+            SearchFilters.model_validate(merged.model_dump())  # min_price <= max_price
+        except ValidationError:
+            notices.append("price from the query text conflicts with the price filters; ignored")
+            return explicit, None, notices
+        described = {
+            "min_price": "price ≥ ${:g}",
+            "max_price": "price ≤ ${:g}",
+            "in_stock": "in stock",
+        }
+        parts = [described[k].format(v) if k != "in_stock" else described[k]
+                 for k, v in applied.items()]  # fmt: skip
+        notices.append("filters from your query: " + ", ".join(parts))
+        return merged, SearchFilters(**applied), notices
+
     def compare(self, query: str, *, top_k: int = 5) -> list[CompareColumn]:
         """Run every mode on the same query (the `compare` demo command)."""
         columns = []
@@ -333,11 +401,31 @@ class SearchService:
         return _RerankOutcome(hits[:top_k], True, None)
 
     # -- search
+    def _expand(
+        self, mode: ExpansionMode, text: str, has_digits: bool, notices: list[str]
+    ) -> Expansion | None:
+        """LLM query expansion (D-025); any failure means: search without it."""
+        if mode is ExpansionMode.OFF or self._expander is None:
+            return None
+        if has_digits:
+            notices.append(
+                "query expansion skipped: the query has numbers (model numbers, sizes), "
+                "which keyword search handles exactly"
+            )
+            return None
+        try:
+            return self._expander.expand(text)
+        except Exception as exc:  # never fail a search because of expansion
+            message = exc.message if isinstance(exc, AppError) else f"{type(exc).__name__}: {exc}"
+            notices.append(f"query expansion failed, searched without it: {message}")
+            return None
+
     def search(self, request: SearchRequest) -> SearchResult:
         started = time.perf_counter()
         mode = request.mode
         self._check_mode(mode)
         provider = self._provider(request) if mode is SearchMode.HYBRID_RERANK else None
+        expansion_mode = self._expansion_mode(request) if mode in _FUSED else ExpansionMode.OFF
         top_k = request.top_k or self.settings.top_k
         if top_k > self.settings.max_top_k:
             raise InvalidTopKError(
@@ -349,6 +437,14 @@ class SearchService:
         notices: list[str] = []
         if request.reranker is not None and mode is not SearchMode.HYBRID_RERANK:
             notices.append(f"--reranker is ignored in {mode.value} mode")
+        if request.expansion not in (None, ExpansionMode.OFF) and mode not in _FUSED:
+            notices.append(f"--expand is ignored in {mode.value} mode")
+        query_filters: SearchFilters | None = None
+        if analysis.query_filters is not None:
+            filters, query_filters, filter_notices = self._merge_query_filters(
+                filters, analysis.query_filters
+            )
+            notices.extend(filter_notices)
         latency = {"analyze": _ms(started)}
 
         # Exact-SKU fast path: no retrieval, no embedding, no rerank.
@@ -373,26 +469,51 @@ class SearchService:
         limit = self.settings.candidates_per_retriever
         hits: list[SearchHit] = []
         reranked = False
+        weak = False
         skipped_reason: str | None = None
+        expansions: list[str] = []
         if not analysis.bm25_tokens:
             # nothing searchable: an embedding of "the and of" would return arbitrary products
             notices.append("query has no searchable terms (only stopwords)")
         else:
+            text = analysis.text
+            stage = time.perf_counter()
+            expansion = self._expand(expansion_mode, text, analysis.has_digits, notices)
+            if expansion_mode is not ExpansionMode.OFF:
+                latency["expand"] = _ms(stage)
+            paraphrases: tuple[str, ...] = ()
+            hypothetical: str | None = None
+            if expansion is not None:
+                if expansion_mode in (ExpansionMode.MULTI_QUERY, ExpansionMode.BOTH):
+                    paraphrases = expansion.paraphrases
+                if expansion_mode in (ExpansionMode.HYDE, ExpansionMode.BOTH):
+                    hypothetical = expansion.hypothetical
+                expansions = [*paraphrases, *([hypothetical] if hypothetical else [])]
+
             lexical: list[Candidate] = []
             semantic: list[Candidate] = []
+            extra: list[tuple[ListKind, list[Candidate]]] = []
             if mode is not SearchMode.DENSE:
                 stage = time.perf_counter()
                 lexical = self._lexical.retrieve(analysis.bm25_tokens, filters, limit)
+                for paraphrase in paraphrases:
+                    tokens = self._analyzer.bm25_tokens_for(paraphrase)
+                    if tokens:
+                        extra.append(("bm25", self._lexical.retrieve(tokens, filters, limit)))
                 latency["bm25"] = _ms(stage)
             if mode is not SearchMode.BM25:
                 embedder, dense = self._embedder, self._dense
                 if embedder is None or dense is None:  # pragma: no cover - _check_mode guards
                     raise ModeNotAvailableError("dense components missing")
                 stage = time.perf_counter()
-                vector = embedder.embed_query(analysis.cleaned)
+                vectors = [embedder.embed_query(text)]
+                vectors += [embedder.embed_query(p) for p in paraphrases]
+                if hypothetical:  # HyDE: embed the ideal product as a document (no query prefix)
+                    vectors += embedder.embed_documents([hypothetical])
                 latency["embed"] = _ms(stage)
                 stage = time.perf_counter()
-                semantic = dense.retrieve(vector, filters, limit)
+                semantic = dense.retrieve(vectors[0], filters, limit)
+                extra += [("dense", dense.retrieve(v, filters, limit)) for v in vectors[1:]]
                 latency["dense"] = _ms(stage)
 
             if mode is SearchMode.BM25:
@@ -409,17 +530,23 @@ class SearchService:
                 ]  # fmt: skip
             else:  # HYBRID / HYBRID_RERANK
                 stage = time.perf_counter()
-                fused = fuse(
-                    self.settings.fusion_method,
-                    lexical,
-                    semantic,
-                    rrf_k=self.settings.rrf_k,
-                    weight_bm25=self.settings.rrf_weight_bm25,
-                    weight_dense=self.settings.rrf_weight_dense,
-                    alpha=self.settings.convex_alpha,
-                )
+                if extra:  # expansion: RRF over every list, whatever FUSION_METHOD says
+                    fused = rrf_lists(
+                        [("bm25", lexical), ("dense", semantic), *extra], k=self.settings.rrf_k
+                    )
+                else:
+                    fused = fuse(
+                        self.settings.fusion_method,
+                        lexical,
+                        semantic,
+                        rrf_k=self.settings.rrf_k,
+                        weight_bm25=self.settings.rrf_weight_bm25,
+                        weight_dense=self.settings.rrf_weight_dense,
+                        alpha=self.settings.convex_alpha,
+                    )
                 latency["fusion"] = _ms(stage)
-                if not lexical and semantic:
+                any_lexical = bool(lexical) or any(c for k, c in extra if k == "bm25")
+                if not any_lexical and semantic:
                     notices.append("BM25 found no lexical match; fused list is dense results only")
                 if lexical and not semantic:
                     notices.append("dense search returned nothing; fused list is BM25 results only")
@@ -427,14 +554,15 @@ class SearchService:
                     hits = [self._fused_hit(fc, request.explain) for fc in fused[:top_k]]
                 else:
                     stage = time.perf_counter()
-                    outcome = self._rerank(
-                        provider, analysis.cleaned, fused, top_k, request.explain
-                    )
+                    outcome = self._rerank(provider, text, fused, top_k, request.explain)
                     latency["rerank"] = _ms(stage)
                     hits, reranked, skipped_reason = outcome.hits, outcome.reranked, outcome.reason
                     if not reranked and provider is not RerankProvider.NONE and fused:
                         notices.append(f"showing fused order: {skipped_reason}")
-        if not hits:
+                    weak = self._abstain(provider, hits, reranked, notices)
+                    if weak and self.settings.abstain_mode == "hide":
+                        hits = []
+        if not hits and not weak:
             notices.append("no matching products")
         return SearchResult(
             hits=hits,
@@ -445,9 +573,31 @@ class SearchService:
             reranked=reranked,
             reranker=provider.value if provider is not None else None,
             rerank_skipped_reason=skipped_reason,
+            weak_match=weak,
+            query_filters=query_filters,
+            expansions=expansions,
             stage_latency_ms=StageLatency(**latency),
             total_ms=_ms(started),
         )
+
+    def _abstain(
+        self, provider: RerankProvider, hits: list[SearchHit], reranked: bool, notices: list[str]
+    ) -> bool:
+        """Is the best rerank score below the dev-tuned threshold? (D-026)"""
+        if self.settings.abstain_mode == "off" or not reranked or not hits:
+            return False
+        threshold = self._abstain_threshold(provider)
+        top = hits[0].rerank_score
+        if threshold is None or top is None or top >= threshold:
+            return False
+        if self.settings.abstain_mode == "hide":
+            notices.append("no good match found: the best result scored below the threshold")
+        else:
+            notices.append(
+                "no strong match: the best result scored below the threshold, so these "
+                "results may not be what you are looking for"
+            )
+        return True
 
 
 # ------------------------------------------------------------------ facades for cli.py / api.py
@@ -464,6 +614,7 @@ def build_request(
     min_rating: float | None = None,
     top_k: int | None = None,
     explain: bool = False,
+    expansion: ExpansionMode | None = None,
 ) -> SearchRequest:
     """Validate raw parameters into a SearchRequest, with specific user errors."""
     try:
@@ -483,8 +634,9 @@ def build_request(
     if top_k is not None and top_k < 1:
         raise InvalidTopKError(f"top_k must be >= 1 (got {top_k}).")
     return SearchRequest(
-        query=query, mode=mode, filters=filters, top_k=top_k, reranker=reranker, explain=explain
-    )
+        query=query, mode=mode, filters=filters, top_k=top_k, reranker=reranker,
+        expansion=expansion, explain=explain,
+    )  # fmt: skip
 
 
 def open_search_service(settings: Settings) -> SearchService:
@@ -551,6 +703,9 @@ class EvalSummary:
     final_config: dict[str, Any] | None
     written: list[Path]
     cohere_api_calls: int
+    kind: str = "golden"  # golden | shipped | expansion | probes
+    expansion_api_calls: int = 0
+    expansion_decision: dict[str, Any] | None = None
 
 
 EVAL_SERVICE_TIMEOUT_S = 900.0  # throttled Cohere waits happen inside rerank(); see D-023
@@ -565,10 +720,25 @@ def run_evaluation(
     cohere_rpm: float = 9.0,
     out_dir: Path = Path("docs/eval"),
     progress: Callable[[str], None] = lambda _: None,
+    config: str = "final",
+    expansion_study: bool = False,
+    probes: bool = False,
 ) -> EvalSummary:
-    """dev + --compare: ablations and final-config selection. test: frozen config, once."""
+    """dev + --compare: ablations and final-config selection. test: frozen config, once.
+
+    Post-review additions (D-025, D-028, D-029), none of which changes final_config.json:
+    * ``split="test", config="shipped"``: the shipped defaults end to end, as post-hoc rows;
+    * ``split="dev", expansion_study=True``: LLM query expansion off vs each mode, dev only;
+    * ``probes=True``: the probe set (zero-result, negation, price-in-text queries).
+    """
     from shopsearch.evaluation import results as res  # lazy: keeps CLI start-up light
-    from shopsearch.evaluation.run_eval import evaluate_dev, evaluate_test, main_specs, run_spec
+    from shopsearch.evaluation.run_eval import (
+        EXPANSION_MODES,
+        evaluate_dev,
+        evaluate_test,
+        main_specs,
+        run_spec,
+    )
     from shopsearch.factory import EvalWorkbench
 
     has_key = bool(settings.cohere_api_key and settings.cohere_api_key.get_secret_value())
@@ -587,9 +757,67 @@ def run_evaluation(
         golden = [q for q in load_golden(settings.golden_path, product_ids) if q.split == split]
         golden_sha = file_sha256(settings.golden_path)
         meta = res.metadata(settings, workbench.catalog_sha, golden_sha)
-        base = settings.model_copy(update={"rerank_timeout_s": EVAL_SERVICE_TIMEOUT_S})
-        progress(f"{len(golden)} {split} queries; rerankers: {[p.value for p in providers]}")
+        # ranking metrics never depend on abstention (zero-result scoring reads the raw scores)
+        base = settings.model_copy(
+            update={"rerank_timeout_s": EVAL_SERVICE_TIMEOUT_S, "abstain_mode": "off"}
+        )
         calls_before = workbench.cohere_api_calls()
+
+        def spent() -> tuple[int, int]:
+            return (workbench.cohere_api_calls() - calls_before, workbench.expansion_api_calls())
+
+        if probes:
+            from shopsearch.data.probes import load_probes
+            from shopsearch.evaluation.probe_eval import evaluate_probes
+
+            probe_set = load_probes(workbench.products, settings.probes_path)
+            expansion = res.chosen_expansion(out_dir) if workbench.has_expander else None
+            progress(f"{len(probe_set)} probes; rerankers: {[p.value for p in providers]}")
+            probe_runs = evaluate_probes(
+                workbench, base, probe_set, workbench.products, providers,
+                expansion=expansion, progress=progress,
+            )  # fmt: skip
+            written = [res.write_probes(out_dir, probe_runs, meta)]
+            cohere, expand = spent()
+            return EvalSummary("probes", probe_runs, [], None, written, cohere, "probes", expand)
+        if expansion_study:
+            from shopsearch.evaluation.run_eval import evaluate_expansion_dev
+
+            if split != "dev":
+                raise EvalConfigMismatchError(
+                    "The query expansion study runs on dev only.", hint="use --split dev"
+                )
+            if not workbench.has_expander:
+                raise AnthropicKeyMissingError(
+                    "The query expansion study needs ANTHROPIC_API_KEY.",
+                    hint="add ANTHROPIC_API_KEY to .env",
+                )
+            progress(f"{len(golden)} dev queries; query expansion off vs {EXPANSION_MODES}")
+            study_outcome = evaluate_expansion_dev(workbench, base, golden, progress=progress)
+            written = [res.write_expansion(out_dir, study_outcome, meta)]
+            study = res.read_results(out_dir, res.EXPANSION_FILE) or {}
+            cohere, expand = spent()
+            return EvalSummary("dev", study.get("runs", []), [], None, written, cohere,
+                               "expansion", expand, study.get("decision"))  # fmt: skip
+        if split == "test" and config == "shipped":
+            from shopsearch.evaluation.run_eval import shipped_specs
+
+            final = res.read_final_config(out_dir, workbench.catalog_sha, golden_sha)
+            expansion = res.chosen_expansion(out_dir)
+            if expansion is not None and not workbench.has_expander:
+                progress(f"dev chose query expansion {expansion!r}, but no ANTHROPIC_API_KEY: "
+                         "skipping those rows")  # fmt: skip
+                expansion = None
+            progress(f"{len(golden)} test queries; shipped defaults (post-hoc)")
+            runs = [run_spec(workbench, base, spec, golden, progress=progress)
+                    for spec in shipped_specs(providers, expansion)]  # fmt: skip
+            written = [res.write_shipped(out_dir, runs, final.get("thresholds", {}), meta,
+                                         expansion)]  # fmt: skip
+            shipped = res.read_results(out_dir, res.SHIPPED_FILE) or {}
+            cohere, expand = spent()
+            return EvalSummary("test", shipped.get("runs", []), [], final, written, cohere,
+                               "shipped", expand)  # fmt: skip
+        progress(f"{len(golden)} {split} queries; rerankers: {[p.value for p in providers]}")
 
         if split == "dev" and compare:
             outcome = evaluate_dev(workbench, base, golden, providers, progress=progress)
@@ -630,7 +858,10 @@ def write_eval_report(
 
     dev = res.read_results(out_dir, res.DEV_FILE)
     test = res.read_results(out_dir, res.TEST_FILE)
-    rep.update_report(report, rep.render(dev, test))
+    shipped = res.read_results(out_dir, res.SHIPPED_FILE)
+    expansion = res.read_results(out_dir, res.EXPANSION_FILE)
+    probes = res.read_results(out_dir, res.PROBES_FILE)
+    rep.update_report(report, rep.render(dev, test, shipped, expansion, probes))
     return report
 
 
@@ -643,19 +874,34 @@ def index_manifest(settings: Settings) -> dict[str, Any] | None:
 def evaluation_summary(out_dir: Path = Path("docs/eval")) -> dict[str, Any] | None:
     """Compact view of the saved test results (for the demo page's Results tab)."""
     from shopsearch.evaluation import results as res
+    from shopsearch.evaluation.metrics import bootstrap_ci
+    from shopsearch.evaluation.report import config_label
 
     test = res.read_results(out_dir, res.TEST_FILE)
     if test is None:
         return None
+
+    def runs(data: dict[str, Any]) -> list[dict[str, Any]]:
+        out = []
+        for r in data["runs"]:
+            ndcgs = [q["ndcg@10"] for q in r.get("per_query", []) if "ndcg@10" in q]
+            out.append({
+                "name": r["name"], "config": config_label(r, data.get("settings", {})),
+                "overall": r["overall"], "ndcg_ci": list(bootstrap_ci(ndcgs)),
+                "per_type": r["per_type"], "zero_result": r.get("zero_result"),
+                "latency_ms": r["latency_ms"],
+            })  # fmt: skip
+        return out
+
+    shipped = res.read_results(out_dir, res.SHIPPED_FILE)
     return {
         "created": test["created"],
         "final_config": test["final_config"],
-        "runs": [
-            {"name": r["name"], "overall": r["overall"], "per_type": r["per_type"],
-             "zero_result": r.get("zero_result"), "latency_ms": r["latency_ms"]}
-            for r in test["runs"]
-        ],
-    }  # fmt: skip
+        "runs": runs(test),
+        "shipped": (
+            {"created": shipped["created"], "runs": runs(shipped)} if shipped is not None else None
+        ),
+    }
 
 
 def check_golden_set(settings: Settings) -> GoldenCheckReport:
@@ -664,3 +910,13 @@ def check_golden_set(settings: Settings) -> GoldenCheckReport:
     handwritten, problems = parse_handwritten(settings.golden_handwritten_path)
     drafts = golden_drafts(products, settings.catalog_seed, handwritten)
     return check_golden(products, drafts, problems, stemming=settings.bm25_stemming)
+
+
+def check_probe_set(settings: Settings) -> ProbeCheck:
+    """Validate the probe set against the catalog and the golden queries (D-028)."""
+    from shopsearch.data.probes import check_probes
+
+    products = load_catalog(settings.catalog_path)
+    product_ids = {p.product_id for p in products}
+    golden = [q.query for q in load_golden(settings.golden_path, product_ids)]
+    return check_probes(products, settings.probes_path, golden)

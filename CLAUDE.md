@@ -11,11 +11,14 @@
 - Before using any API from rank_bm25, fastembed, qdrant-client, cohere, langchain, or
   llama-index, check the installed version's source or docstrings
   (`uv run python -c "import x; help(x.Y)"`). Do not rely on memory.
-- This project makes no Anthropic/LLM calls. Do not add any.
+- The only LLM use allowed is the optional Claude query expansion (SPEC §7a, D-025): off by
+  default, ANTHROPIC_API_KEY only from .env, cached on disk, never in default tests (use the
+  fake expander). Do not add any other LLM call.
 - Use `uv add` for dependencies; never install globally. No torch, no
   sentence-transformers, no Docker.
 - Model caches go to FASTEMBED_CACHE_PATH, never the system temp dir.
-- Never print, log, or commit `.env` or API keys. Only `.env.example` is committed.
+- Never print, log, or commit `.env` or API keys (Cohere, Anthropic). Only `.env.example` is
+  committed.
 - Default `pytest` must make zero network calls and download no models.
 - Layering: cli.py and api.py call service.py only (service.py exposes thin functions for
   generate, index, eval and stats as well as search). service.py depends on the Protocols in

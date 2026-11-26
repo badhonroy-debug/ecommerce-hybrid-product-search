@@ -115,6 +115,7 @@ def make_settings(tmp_path: Path, model_cache: Path) -> Callable[..., Settings]:
             "catalog_path": tmp_path / "data" / "catalog.jsonl",
             "golden_path": tmp_path / "data" / "golden_queries.jsonl",
             "golden_handwritten_path": HANDWRITTEN_PATH,
+            "probes_path": REPO_ROOT / "data" / "probe_queries.yaml",
             "index_dir": tmp_path / "indexes",
             "fastembed_cache_path": model_cache,
         }

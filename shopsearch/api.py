@@ -39,7 +39,7 @@ from shopsearch.errors import (
     ProductNotFoundError,
     RetrieverError,
 )
-from shopsearch.models import Product, RerankProvider, SearchMode, SearchResult
+from shopsearch.models import ExpansionMode, Product, RerankProvider, SearchMode, SearchResult
 from shopsearch.service import SearchService
 
 log = logging.getLogger("shopsearch.api")
@@ -193,11 +193,14 @@ def create_app(
         min_rating: Annotated[float | None, Query(ge=1, le=5)] = None,
         top_k: Annotated[int | None, Query(ge=1)] = None,
         explain: bool = False,
+        expand: Annotated[
+            ExpansionMode | None, Query(description="LLM query expansion (hybrid modes).")
+        ] = None,
     ) -> SearchResult:
         request = service.build_request(
             q, mode=mode, reranker=reranker, brand=brand, category=category, min_price=min_price,
             max_price=max_price, in_stock=in_stock, min_rating=min_rating, top_k=top_k,
-            explain=explain,
+            explain=explain, expansion=expand,
         )  # fmt: skip
         with lock:
             return svc().search(request)

@@ -12,6 +12,7 @@ Conventions:
 from __future__ import annotations
 
 import math
+import random
 from collections.abc import Mapping, Sequence
 
 
@@ -71,3 +72,22 @@ def score_query(ranked: Sequence[str], relevant: Mapping[str, int]) -> dict[str,
         "ndcg@10": ndcg_at_k(ranked, relevant, 10),
         "recall@50": recall_at_k(ranked, relevant, 50),
     }
+
+
+def bootstrap_ci(
+    values: Sequence[float], *, resamples: int = 2000, seed: int = 0, level: float = 0.95
+) -> tuple[float, float]:
+    """Percentile bootstrap CI of the mean, resampling queries with replacement.
+
+    Deterministic for a given seed. Use it on per-query values, or on paired per-query
+    differences (run A minus run B on the same queries) to test whether A beats B.
+    """
+    if not values:
+        return (0.0, 0.0)
+    rng = random.Random(seed)  # noqa: S311 - statistics, not security
+    n = len(values)
+    means = sorted(sum(rng.choices(values, k=n)) / n for _ in range(resamples))
+    tail = (1.0 - level) / 2
+    low = means[int(tail * resamples)]
+    high = means[min(resamples - 1, int((1.0 - tail) * resamples))]
+    return (low, high)

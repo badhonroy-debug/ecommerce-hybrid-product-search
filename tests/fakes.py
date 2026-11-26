@@ -9,7 +9,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from shopsearch.interfaces import Vector
+from shopsearch.interfaces import Expansion, Vector
 from shopsearch.models import Product
 
 _WORD = re.compile(r"\w+")
@@ -80,3 +80,27 @@ class FakeEmbedder:
         self.query_calls += 1
         self.last_query_text = self.query_prefix + text
         return self._vector(text)
+
+
+class FakeExpander:
+    """Query expansion double: canned answers per query, call counting, optional failure."""
+
+    name = "fake"
+
+    def __init__(
+        self,
+        answers: dict[str, Expansion] | None = None,
+        *,
+        fail: Exception | None = None,
+    ) -> None:
+        self.answers = answers or {}
+        self.fail = fail
+        self.calls: list[str] = []
+        self.api_calls = 0
+
+    def expand(self, query: str) -> Expansion:
+        self.calls.append(query)
+        self.api_calls += 1
+        if self.fail is not None:
+            raise self.fail
+        return self.answers.get(query, Expansion((f"{query} product",), f"A great {query}."))

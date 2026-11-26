@@ -124,3 +124,38 @@ def fuse(
     if method == "weighted_rrf":
         return rrf(bm25, dense, k=rrf_k, weight_bm25=weight_bm25, weight_dense=weight_dense)
     return convex(bm25, dense, alpha=alpha)
+
+
+ListKind = Literal["bm25", "dense"]
+
+
+def rrf_lists(
+    lists: Sequence[tuple[ListKind, Sequence[Candidate]]], *, k: int
+) -> list[FusedCandidate]:
+    """RRF over any number of lists (LLM query expansion, D-025).
+
+    score(d) = sum over lists of 1/(k + rank_in_list(d)). Per product, ``bm25_rank`` /
+    ``dense_rank`` are its best rank over the lists of that kind and the contributions are summed
+    per kind, so explanations keep their meaning. With exactly one list of each kind this equals
+    ``rrf`` with unit weights.
+    """
+    if k < 1:
+        raise ValueError("RRF k must be >= 1")
+    best: dict[str, dict[ListKind, Candidate]] = {}
+    contribution: dict[str, dict[ListKind, float]] = {}
+    for kind, candidates in lists:
+        for c in _by_id(candidates).values():
+            current = best.setdefault(c.product_id, {}).get(kind)
+            if current is None or c.rank < current.rank:
+                best[c.product_id][kind] = c
+            share = contribution.setdefault(c.product_id, {"bm25": 0.0, "dense": 0.0})
+            share[kind] += 1.0 / (k + c.rank)
+    rows = []
+    for pid, kinds in best.items():
+        b, d = kinds.get("bm25"), kinds.get("dense")
+        bc, dc = contribution[pid]["bm25"], contribution[pid]["dense"]
+        rows.append(
+            FusedCandidate(pid, 0, bc + dc, b.rank if b else None, d.rank if d else None,
+                           b.score if b else None, d.score if d else None, bc, dc)
+        )  # fmt: skip
+    return _rank_fused(rows)
